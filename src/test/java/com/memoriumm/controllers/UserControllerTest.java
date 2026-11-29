@@ -1,10 +1,7 @@
 package com.memoriumm.controllers;
 
 import com.memoriumm.config.SecurityConfig;
-import com.memoriumm.dtos.CreateUserDTO;
-import com.memoriumm.dtos.LoginRequestDTO;
-import com.memoriumm.dtos.LoginResponseDTO;
-import com.memoriumm.dtos.UserResponseDTO;
+import com.memoriumm.dtos.*;
 import com.memoriumm.enums.PrivacyTypes;
 import com.memoriumm.exception.*;
 import com.memoriumm.mappers.UserMapper;
@@ -19,7 +16,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
@@ -28,7 +24,6 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
 import java.util.UUID;
@@ -60,6 +55,8 @@ class UserControllerTest {
     private static final String SIGNUP_URL = "/users/auth/signup";
     private static final String LOGIN_URL = "/users/auth/login";
     private static final String PROFILE_URL = "/users/me";
+    private static final String PROFILE_BY_ID_URL = "/users/{id}";
+
 
     @Test
     void shouldSignUpReturningJsonAndCreatedHTTPStatus() {
@@ -454,7 +451,7 @@ class UserControllerTest {
     }
 
     @Test
-    void shouldReturnUserProfileByID() {
+    void shouldReturnUserProfile() {
 
         UUID uuid = UUID.randomUUID();
 
@@ -529,5 +526,197 @@ class UserControllerTest {
 
         verifyNoInteractions(service);
     }
+
+    @Test
+    void shouldReturnUserProfileByID() {
+
+        UUID uuid = UUID.randomUUID();
+
+        UserResponseDTO userResponseDTO = new UserResponseDTO(
+                uuid,
+                "Gabriel Gattini",
+                "gattini0928",
+                "",
+                "",
+                PrivacyTypes.PRIVATE,
+                LocalDateTime.now(),
+                0,
+                0
+        );
+
+        when(service.findUserById(uuid))
+                .thenReturn(userResponseDTO);
+
+        MvcTestResult result = mockMvc.get()
+                .uri(PROFILE_BY_ID_URL, uuid)
+                .with(jwt())
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.OK)
+                .hasContentTypeCompatibleWith(MediaType.APPLICATION_JSON);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.uuid")
+                .isEqualTo(uuid.toString());
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.name")
+                .isEqualTo(userResponseDTO.name());
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.username")
+                .isEqualTo(userResponseDTO.username());
+
+        verify(service).findUserById(uuid);
+
+    }
+
+    @Test
+    void shouldUpdateProfile(){
+
+        UUID uuid = UUID.randomUUID();
+
+        UpdateProfileDTO updateProfileDTO = new UpdateProfileDTO(
+            "Gabriel Gabriel",
+                "teste@gmail.com",
+                "gattini0928",
+                "Backend Engineer",
+                PrivacyTypes.PRIVATE
+
+        );
+
+        MvcTestResult result = mockMvc.patch()
+                .uri(PROFILE_URL)
+                .with(jwt().jwt(token -> token.subject(uuid.toString())))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(updateProfileDTO))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.NO_CONTENT);
+
+        verify(service).updateProfile(uuid, updateProfileDTO);
+    }
+
+    @Test
+    void shouldReturn400WhenUpdateProfilePayloadIsInvalid() {
+
+        UUID uuid = UUID.randomUUID();
+
+        UpdateProfileDTO updateProfileDTO = new UpdateProfileDTO(
+                null,
+                "email-invalido",
+                null,
+                null,
+                null
+        );
+
+        doThrow(InvalidEmailException.class)
+                .when(service).updateProfile(uuid, updateProfileDTO);
+
+        MvcTestResult result = mockMvc.patch()
+                .uri(PROFILE_URL)
+                .with(jwt().jwt(token -> token.subject(uuid.toString())))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(updateProfileDTO))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.BAD_REQUEST);
+
+        verify(service).updateProfile(uuid, updateProfileDTO);
+    }
+
+    @Test
+    void shouldReturn401WhenUpdateProfileIsUnauthenticated() {
+
+        UpdateProfileDTO updateProfileDTO = new UpdateProfileDTO(
+                null, null, null, "Backend Engineer", null
+        );
+
+        MvcTestResult result = mockMvc.patch()
+                .uri(PROFILE_URL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(updateProfileDTO))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.UNAUTHORIZED);
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void shouldReturn404WhenUpdateProfileUserNotFound() {
+
+        UUID uuid = UUID.randomUUID();
+
+        UpdateProfileDTO updateProfileDTO = new UpdateProfileDTO(
+                null, null, null, "Backend Engineer", null
+        );
+
+        doThrow(UserNotFoundException.class)
+                .when(service).updateProfile(uuid, updateProfileDTO);
+
+        MvcTestResult result = mockMvc.patch()
+                .uri(PROFILE_URL)
+                .with(jwt().jwt(token -> token.subject(uuid.toString())))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(updateProfileDTO))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.NOT_FOUND);
+
+        verify(service).updateProfile(uuid, updateProfileDTO);
+    }
+
+    private static Stream<Arguments> updateProfileConflictCases() {
+        return Stream.of(
+                Arguments.of(
+                        "E-mail já cadastrado",
+                        new UpdateProfileDTO(
+                                null, "teste@gmail.com", null, null, null
+                        ),
+                        EmailAlreadyExistsException.class
+                ),
+                Arguments.of(
+                        "Username já cadastrado",
+                        new UpdateProfileDTO(
+                                null, null, "gattini0928", null, null
+                        ),
+                        UsernameAlreadyExistsException.class
+                )
+        );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("updateProfileConflictCases")
+    void shouldReturn409WhenUpdateProfileHasConflict(
+            String cases,
+            UpdateProfileDTO updateProfileDTO,
+            Class<? extends RuntimeException> exceptionClass
+    ) {
+
+        UUID uuid = UUID.randomUUID();
+
+        doThrow(exceptionClass)
+                .when(service).updateProfile(uuid, updateProfileDTO);
+
+        MvcTestResult result = mockMvc.patch()
+                .uri(PROFILE_URL)
+                .with(jwt().jwt(token -> token.subject(uuid.toString())))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(updateProfileDTO))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.CONFLICT);
+
+        verify(service).updateProfile(uuid, updateProfileDTO);
+    }
+
+
 
 }
