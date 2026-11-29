@@ -19,6 +19,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
@@ -27,6 +28,7 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
 import java.util.UUID;
@@ -494,6 +496,38 @@ class UserControllerTest {
 
         verify(service).findUserById(uuid);
 
+    }
+
+    @Test
+    void shouldReturnUserNotFoundExceptionInProfile() {
+
+        UUID uuid = UUID.randomUUID();
+
+        when(service.findUserById(uuid))
+                .thenThrow(new UserNotFoundException());
+
+        MvcTestResult result = mockMvc.get()
+                .uri(PROFILE_URL)
+                .with(jwt().jwt(token -> token.subject(uuid.toString())))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.NOT_FOUND);
+
+        verify(service).findUserById(uuid);
+    }
+
+    @Test
+    void shouldReturnUnauthorizedAccessInProfile() {
+
+        MvcTestResult result = mockMvc.get()
+                .uri(PROFILE_URL)
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.UNAUTHORIZED);
+
+        verifyNoInteractions(service);
     }
 
 }
