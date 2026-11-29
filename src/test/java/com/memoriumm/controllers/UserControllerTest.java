@@ -4,11 +4,14 @@ import com.memoriumm.config.SecurityConfig;
 import com.memoriumm.dtos.CreateUserDTO;
 import com.memoriumm.dtos.UserResponseDTO;
 import com.memoriumm.enums.PrivacyTypes;
-import com.memoriumm.exception.GlobalExceptionHandler;
+import com.memoriumm.exception.*;
 import com.memoriumm.mappers.UserMapper;
 import com.memoriumm.services.UserService;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -23,10 +26,10 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.util.UUID;
 import java.time.LocalDateTime;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.when;
-import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.*;
 
 @WebMvcTest(UserController.class)
 @Import({SecurityConfig.class, GlobalExceptionHandler.class})
@@ -120,6 +123,179 @@ class UserControllerTest {
                 createUserDTO.username(),
                 createUserDTO.password(),
                 createUserDTO.privacy()
+        );
+    }
+
+    private static Stream<Arguments> invalidPayloads() {
+        return Stream.of(
+                Arguments.of(
+                        "não pode estar vazio",
+                        new CreateUserDTO("", "teste@gmail.com",
+                                "gattini0928", "Password123#",
+                                PrivacyTypes.PRIVATE)
+                ),
+                Arguments.of(
+                        "E-mail inválido",
+                        new CreateUserDTO("Gabriel Gattini", "testegmail.com",
+                                "gattini0928", "Password123#",
+                                PrivacyTypes.PRIVATE)
+                ),
+                Arguments.of(
+                        "é obrigatório",
+                        new CreateUserDTO("Gabriel Gattini", "teste@gmail.com",
+                                "", "Password123#",
+                                PrivacyTypes.PRIVATE)
+                ),
+                Arguments.of(
+                        "entre 3 e 30 caracteres",
+                        new CreateUserDTO("Gabriel Gattini", "teste@gmail.com",
+                                "ga", "Password123#",
+                                PrivacyTypes.PRIVATE)
+                ),
+                Arguments.of(
+                        "não pode ser vazia",
+                        new CreateUserDTO("Gabriel Gattini", "teste@gmail.com",
+                                "gattini0928", "",
+                                PrivacyTypes.PRIVATE)
+                ),
+                Arguments.of(
+                        "no mínimo 8 caracteres",
+                        new CreateUserDTO("Gabriel Gattini", "teste@gmail.com",
+                                "gattini0928", "pass",
+                                PrivacyTypes.PRIVATE)
+                )
+        );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidPayloads")
+    void signupInvalidPayloadReturn400(
+            String cases,
+            CreateUserDTO dto
+    ) {
+
+        MvcTestResult result = mockMvc.post()
+                .uri(URL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.BAD_REQUEST);
+
+        verifyNoInteractions(service);
+    }
+
+    private static Stream<Arguments> invalidServicePayloads() {
+        return Stream.of(
+                Arguments.of(
+                        "precisa conter apenas letras",
+                        new CreateUserDTO("0928", "teste@gmail.com",
+                                "gattini0928", "Password123#",
+                                PrivacyTypes.PRIVATE),
+                        InvalidNameException.class
+                ),
+                Arguments.of(
+                        "nome e sobrenome",
+                        new CreateUserDTO("Gabriel", "teste@gmail.com",
+                                "gattini0928", "Password123#",
+                                PrivacyTypes.PRIVATE),
+                        InvalidNameException.class
+                ),
+                Arguments.of(
+                        "ou sobrenome incompletos",
+                        new CreateUserDTO("G Briel", "teste@gmail.com",
+                                "gattini0928", "Password123#",
+                                PrivacyTypes.PRIVATE),
+                        InvalidNameException.class
+                ),
+                Arguments.of(
+                        "sobrenome iguais",
+                        new CreateUserDTO("Gabriel Gabriel", "teste@gmail.com",
+                                "gattini0928", "Password123#",
+                                PrivacyTypes.PRIVATE),
+                        InvalidNameException.class
+                ),
+                Arguments.of(
+                        "E-mail inválido",
+                        new CreateUserDTO("Gabriel Gattini", "teste@gmailcom",
+                                "gattini0928", "Password123#",
+                                PrivacyTypes.PRIVATE),
+                        InvalidEmailException.class
+                ),
+                Arguments.of(
+                        "não pode conter @",
+                        new CreateUserDTO("Gabriel Gattini", "teste@gmail.com",
+                                "gattini@0928", "Password123#",
+                                PrivacyTypes.PRIVATE),
+                        InvalidUsernameException.class
+                ),
+                Arguments.of(
+                        "letras, números, ponto ou underline",
+                        new CreateUserDTO("Gabriel Gattini", "teste@gmail.com",
+                                "gattini$", "Password123#",
+                                PrivacyTypes.PRIVATE),
+                        InvalidUsernameException.class
+                ),
+                Arguments.of(
+                        "pelo menos uma letra maiúscula",
+                        new CreateUserDTO("Gabriel Gattini", "teste@gmail.com",
+                                "gattini0928", "password123#",
+                                PrivacyTypes.PRIVATE),
+                        InvalidCreatePasswordException.class
+                ),
+                Arguments.of(
+                        "pelo menos um número",
+                        new CreateUserDTO("Gabriel Gattini", "teste@gmail.com",
+                                "gattini0928", "Password#",
+                                PrivacyTypes.PRIVATE),
+                        InvalidCreatePasswordException.class
+                ),
+                Arguments.of(
+                        "pelo menos um caractere especial",
+                        new CreateUserDTO("Gabriel Gattini", "teste@gmail.com",
+                                "gattini0928", "Password0928",
+                                PrivacyTypes.PRIVATE),
+                        InvalidCreatePasswordException.class
+                )
+        );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidServicePayloads")
+    void signupServiceExceptionReturn400(
+            String cases,
+            CreateUserDTO dto,
+            Class<? extends RuntimeException> exceptionClass
+    ) {
+
+        RuntimeException exception = mock(exceptionClass);
+
+        when(exception.getMessage()).thenReturn(cases);
+
+        when(service.create(
+                dto.name(),
+                dto.email(),
+                dto.username(),
+                dto.password(),
+                dto.privacy()
+        )).thenThrow(exception);
+
+        MvcTestResult result = mockMvc.post()
+                .uri(URL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.BAD_REQUEST);
+
+        verify(service).create(
+                dto.name(),
+                dto.email(),
+                dto.username(),
+                dto.password(),
+                dto.privacy()
         );
     }
 }
