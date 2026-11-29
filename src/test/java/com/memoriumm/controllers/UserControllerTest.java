@@ -2,6 +2,8 @@ package com.memoriumm.controllers;
 
 import com.memoriumm.config.SecurityConfig;
 import com.memoriumm.dtos.CreateUserDTO;
+import com.memoriumm.dtos.LoginRequestDTO;
+import com.memoriumm.dtos.LoginResponseDTO;
 import com.memoriumm.dtos.UserResponseDTO;
 import com.memoriumm.enums.PrivacyTypes;
 import com.memoriumm.exception.*;
@@ -22,7 +24,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
+import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
+
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
 import java.util.UUID;
 import java.time.LocalDateTime;
@@ -50,7 +55,9 @@ class UserControllerTest {
     @MockitoBean
     JwtDecoder jwtDecoder;
 
-    private static final String URL = "/users/auth/signup";
+    private static final String SIGNUP_URL = "/users/auth/signup";
+    private static final String LOGIN_URL = "/users/auth/login";
+    private static final String PROFILE_URL = "/users/me";
 
     @Test
     void shouldSignUpReturningJsonAndCreatedHTTPStatus() {
@@ -86,7 +93,7 @@ class UserControllerTest {
         )).thenReturn(userResponseDTO);
 
         MvcTestResult result = mockMvc.post()
-                .uri(URL)
+                .uri(SIGNUP_URL)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(createUserDTO))
                 .exchange();
@@ -175,7 +182,7 @@ class UserControllerTest {
     ) {
 
         MvcTestResult result = mockMvc.post()
-                .uri(URL)
+                .uri(SIGNUP_URL)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(dto))
                 .exchange();
@@ -282,7 +289,7 @@ class UserControllerTest {
         )).thenThrow(exception);
 
         MvcTestResult result = mockMvc.post()
-                .uri(URL)
+                .uri(SIGNUP_URL)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(dto))
                 .exchange();
@@ -298,4 +305,195 @@ class UserControllerTest {
                 dto.privacy()
         );
     }
+
+    private static Stream<Arguments> duplicateUserCases() {
+        return Stream.of(
+                Arguments.of(
+                        "E-mail já cadastrado",
+                        EmailAlreadyExistsException.class
+                ),
+                Arguments.of(
+                        "Username já cadastrado",
+                        UsernameAlreadyExistsException.class
+                )
+        );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("duplicateUserCases")
+    void signupDuplicateUserReturn409(
+            String cases,
+            Class<? extends RuntimeException> exceptionClass
+    ) {
+
+        CreateUserDTO dto = new CreateUserDTO(
+                "Gabriel Gattini",
+                "teste@gmail.com",
+                "gattini0928",
+                "Password123#",
+                PrivacyTypes.PRIVATE
+        );
+
+        when(service.create(
+                dto.name(),
+                dto.email(),
+                dto.username(),
+                dto.password(),
+                dto.privacy()
+        )).thenThrow(exceptionClass);
+
+        MvcTestResult result = mockMvc.post()
+                .uri(SIGNUP_URL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.CONFLICT);
+
+        verify(service).create(
+                dto.name(),
+                dto.email(),
+                dto.username(),
+                dto.password(),
+                dto.privacy()
+        );
+    }
+
+    @Test
+    void shouldLoginReturningTokenAndHTTPStatus200() {
+
+        LoginRequestDTO dto = new LoginRequestDTO(
+                "teste@gmail.com",
+                "Password123#"
+        );
+
+        LoginResponseDTO response = new LoginResponseDTO(
+                "fake-jwt-token",
+                "Bearer"
+        );
+
+        when(service.login(
+                dto.login(),
+                dto.password()
+        )).thenReturn(response);
+
+        MvcTestResult result = mockMvc.post()
+                .uri(LOGIN_URL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.OK)
+                .hasContentTypeCompatibleWith(MediaType.APPLICATION_JSON);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.accessToken")
+                .isEqualTo("fake-jwt-token");
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.tokenType")
+                .isEqualTo("Bearer");
+
+        verify(service).login(
+                dto.login(),
+                dto.password()
+        );
+    }
+
+    private static Stream<Arguments> invalidLoginCases() {
+        return Stream.of(
+                Arguments.of(
+                        "Usuário inexistente",
+                        new LoginRequestDTO(
+                                "inexistente@gmail.com",
+                                "Password123#"
+                        )
+                ),
+                Arguments.of(
+                        "Senha incorreta",
+                        new LoginRequestDTO(
+                                "teste@gmail.com",
+                                "WrongPassword123#"
+                        )
+                )
+        );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidLoginCases")
+    void shouldReturn401WhenCredentialsAreInvalid(
+            String cases,
+            LoginRequestDTO dto
+    ) {
+
+        when(service.login(
+                dto.login(),
+                dto.password()
+        )).thenThrow(new ResponseStatusException(
+                HttpStatus.UNAUTHORIZED,
+                "Credenciais inválidas"
+        ));
+
+        MvcTestResult result = mockMvc.post()
+                .uri(LOGIN_URL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.UNAUTHORIZED);
+
+        verify(service).login(
+                dto.login(),
+                dto.password()
+        );
+    }
+
+    @Test
+    void shouldReturnUserProfileByID() {
+
+        UUID uuid = UUID.randomUUID();
+
+        UserResponseDTO userResponseDTO = new UserResponseDTO(
+                uuid,
+                "Gabriel Gattini",
+                 "gattini0928",
+                "",
+                "",
+                PrivacyTypes.PRIVATE,
+                LocalDateTime.now(),
+                0,
+                0
+        );
+
+        when(service.findUserById(uuid))
+                .thenReturn(userResponseDTO);
+
+        MvcTestResult result = mockMvc.get()
+                .uri(PROFILE_URL)
+                .with(jwt().jwt(token -> token.subject(uuid.toString())))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.OK)
+                .hasContentTypeCompatibleWith(MediaType.APPLICATION_JSON);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.uuid")
+                .isEqualTo(uuid.toString());
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.name")
+                .isEqualTo(userResponseDTO.name());
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.username")
+                .isEqualTo(userResponseDTO.username());
+
+        verify(service).findUserById(uuid);
+
+    }
+
 }
