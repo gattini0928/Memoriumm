@@ -56,7 +56,7 @@ class UserControllerTest {
     private static final String LOGIN_URL = "/users/auth/login";
     private static final String PROFILE_URL = "/users/me";
     private static final String PROFILE_BY_ID_URL = "/users/{id}";
-
+    private static final String UPDATE_PASSWORD_URL = "/users/me/password";
 
     @Test
     void shouldSignUpReturningJsonAndCreatedHTTPStatus() {
@@ -717,6 +717,153 @@ class UserControllerTest {
         verify(service).updateProfile(uuid, updateProfileDTO);
     }
 
+    @Test
+    void shouldUpdatePassword() {
 
+        UUID uuid = UUID.randomUUID();
+
+        UpdatePasswordDTO updatePasswordDTO = new UpdatePasswordDTO(
+                "Password123#",
+                "NewPassword123#"
+        );
+
+        MvcTestResult result = mockMvc.put()
+                .uri(UPDATE_PASSWORD_URL)
+                .with(jwt().jwt(token -> token.subject(uuid.toString())))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(updatePasswordDTO))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.NO_CONTENT);
+
+        verify(service).updatePassword(
+                uuid,
+                updatePasswordDTO.currentPassword(),
+                updatePasswordDTO.newPassword()
+        );
+    }
+
+    @Test
+    void shouldReturn400WhenCurrentPasswordIsInvalid() {
+
+        UUID uuid = UUID.randomUUID();
+
+        UpdatePasswordDTO dto = new UpdatePasswordDTO(
+                "WrongPassword123#",
+                "NewPassword123#"
+        );
+
+        doThrow(InvalidPasswordException.class)
+                .when(service).updatePassword(
+                        uuid,
+                        dto.currentPassword(),
+                        dto.newPassword()
+                );
+
+        MvcTestResult result = mockMvc.put()
+                .uri(UPDATE_PASSWORD_URL)
+                .with(jwt().jwt(token -> token.subject(uuid.toString())))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.BAD_REQUEST);
+
+        verify(service).updatePassword(
+                uuid,
+                dto.currentPassword(),
+                dto.newPassword()
+        );
+    }
+
+    @Test
+    void shouldReturn400WhenNewPasswordIsInvalid() {
+
+        UUID uuid = UUID.randomUUID();
+
+        UpdatePasswordDTO dto = new UpdatePasswordDTO(
+                "Password123#",
+                "123"
+        );
+
+        doThrow(InvalidCreatePasswordException.class)
+                .when(service).updatePassword(
+                        uuid,
+                        dto.currentPassword(),
+                        dto.newPassword()
+                );
+
+        MvcTestResult result = mockMvc.put()
+                .uri(UPDATE_PASSWORD_URL)
+                .with(jwt().jwt(token -> token.subject(uuid.toString())))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.BAD_REQUEST);
+
+        verify(service).updatePassword(
+                uuid,
+                dto.currentPassword(),
+                dto.newPassword()
+        );
+    }
+
+    @Test
+    void shouldReturn401WhenUpdatePasswordIsUnauthenticated() {
+
+        UpdatePasswordDTO dto = new UpdatePasswordDTO(
+                "Password123#",
+                "NewPassword123#"
+        );
+
+        MvcTestResult result = mockMvc.put()
+                .uri(UPDATE_PASSWORD_URL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.UNAUTHORIZED);
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void shouldReturn404WhenUpdatePasswordUserNotFound() {
+
+        UUID uuid = UUID.randomUUID();
+
+        UpdatePasswordDTO dto = new UpdatePasswordDTO(
+                "Password123#",
+                "NewPassword123#"
+        );
+
+        doThrow(UserNotFoundException.class)
+                .when(service).updatePassword(
+                        uuid,
+                        dto.currentPassword(),
+                        dto.newPassword()
+                );
+
+        MvcTestResult result = mockMvc.put()
+                .uri(UPDATE_PASSWORD_URL)
+                .with(jwt().jwt(token -> token.subject(uuid.toString())))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.NOT_FOUND);
+
+        verify(service).updatePassword(
+                uuid,
+                dto.currentPassword(),
+                dto.newPassword()
+        );
+    }
 
 }
