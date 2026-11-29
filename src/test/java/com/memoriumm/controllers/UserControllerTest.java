@@ -29,6 +29,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
+import java.util.Set;
 import java.util.UUID;
 import java.time.LocalDateTime;
 import java.util.stream.Stream;
@@ -63,6 +64,8 @@ class UserControllerTest {
     private static final String UPDATE_PROFILE_PICTURE_URL = "/users/me/profile-picture";
     private static final String FOLLOW_URL = "/users/{id}/follow";
     private static final String UNFOLLOW_URL = "/users/{id}/unfollow";
+    private static final String FOLLOWERS_URL = "/users/{id}/followers";
+    private static final String FOLLOWING_URL = "/users/{id}/following";
 
     @Test
     void shouldSignUpReturningJsonAndCreatedHTTPStatus() {
@@ -1137,4 +1140,213 @@ class UserControllerTest {
         verify(service).unfollowUser(followerId, userId);
     }
 
+    @Test
+    void shouldReturnAllUserFollowers() {
+
+        UUID userId = UUID.randomUUID();
+
+        UserResponseDTO follower1 = new UserResponseDTO(
+                UUID.randomUUID(),
+                "Maria Silva",
+                "mariasilva",
+                null,
+                null,
+                PrivacyTypes.PUBLIC,
+                LocalDateTime.now(),
+                0,
+                0
+        );
+
+        UserResponseDTO follower2 = new UserResponseDTO(
+                UUID.randomUUID(),
+                "João Silva",
+                "joaosilva",
+                null,
+                null,
+                PrivacyTypes.PUBLIC,
+                LocalDateTime.now(),
+                0,
+                0
+        );
+
+        when(service.getAllUserFollowers(userId))
+                .thenReturn(Set.of(follower1, follower2));
+
+        MvcTestResult result = mockMvc.get()
+                .uri(FOLLOWERS_URL, userId)
+                .with(jwt())
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.OK)
+                .hasContentTypeCompatibleWith(MediaType.APPLICATION_JSON);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$[*].username")
+                .asArray()
+                .containsExactlyInAnyOrder("mariasilva", "joaosilva");
+
+        verify(service).getAllUserFollowers(userId);
+    }
+
+    @Test
+    void shouldReturnEmptyFollowers() {
+
+        UUID userId = UUID.randomUUID();
+
+        when(service.getAllUserFollowers(userId))
+                .thenReturn(Set.of());
+
+        MvcTestResult result = mockMvc.get()
+                .uri(FOLLOWERS_URL, userId)
+                .with(jwt())
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.OK);
+
+        assertThat(result).bodyJson()
+                .isEqualTo("[]");
+
+        verify(service).getAllUserFollowers(userId);
+    }
+
+    @Test
+    void shouldReturn401WhenFollowersIsUnauthenticated() {
+
+        UUID userId = UUID.randomUUID();
+
+        MvcTestResult result = mockMvc.get()
+                .uri(FOLLOWERS_URL, userId)
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.UNAUTHORIZED);
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void shouldReturn404WhenFollowersUserNotFound() {
+
+        UUID userId = UUID.randomUUID();
+
+        when(service.getAllUserFollowers(userId))
+                .thenThrow(UserNotFoundException.class);
+
+        MvcTestResult result = mockMvc.get()
+                .uri(FOLLOWERS_URL, userId)
+                .with(jwt())
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.NOT_FOUND);
+
+        verify(service).getAllUserFollowers(userId);
+    }
+
+    @Test
+    void shouldReturnAllUserFollowing() {
+
+        UUID userId = UUID.randomUUID();
+
+        UserResponseDTO following1 = new UserResponseDTO(
+                UUID.randomUUID(),
+                "Maria Silva",
+                "mariasilva",
+                null,
+                null,
+                PrivacyTypes.PUBLIC,
+                LocalDateTime.now(),
+                0,
+                0
+        );
+
+        UserResponseDTO following2 = new UserResponseDTO(
+                UUID.randomUUID(),
+                "João Silva",
+                "joaosilva",
+                null,
+                null,
+                PrivacyTypes.PUBLIC,
+                LocalDateTime.now(),
+                0,
+                0
+        );
+
+        when(service.getAllUserFollowing(userId))
+                .thenReturn(Set.of(following1, following2));
+
+        MvcTestResult result = mockMvc.get()
+                .uri(FOLLOWING_URL, userId)
+                .with(jwt())
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.OK)
+                .hasContentTypeCompatibleWith(MediaType.APPLICATION_JSON);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$[*].username")
+                .asArray()
+                .containsExactlyInAnyOrder("mariasilva", "joaosilva");
+
+        verify(service).getAllUserFollowing(userId);
+    }
+
+    @Test
+    void shouldReturnEmptyFollowing() {
+
+        UUID userId = UUID.randomUUID();
+
+        when(service.getAllUserFollowing(userId))
+                .thenReturn(Set.of());
+
+        MvcTestResult result = mockMvc.get()
+                .uri(FOLLOWING_URL, userId)
+                .with(jwt())
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.OK);
+
+        assertThat(result).bodyJson()
+                .isEqualTo("[]");
+
+        verify(service).getAllUserFollowing(userId);
+    }
+
+    @Test
+    void shouldReturn401WhenFollowingIsUnauthenticated() {
+
+        UUID userId = UUID.randomUUID();
+
+        MvcTestResult result = mockMvc.get()
+                .uri(FOLLOWING_URL, userId)
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.UNAUTHORIZED);
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void shouldReturn404WhenFollowingUserNotFound() {
+
+        UUID userId = UUID.randomUUID();
+
+        when(service.getAllUserFollowing(userId))
+                .thenThrow(UserNotFoundException.class);
+
+        MvcTestResult result = mockMvc.get()
+                .uri(FOLLOWING_URL, userId)
+                .with(jwt())
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.NOT_FOUND);
+
+        verify(service).getAllUserFollowing(userId);
+    }
 }
