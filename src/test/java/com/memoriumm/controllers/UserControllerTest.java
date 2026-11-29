@@ -61,6 +61,8 @@ class UserControllerTest {
     private static final String PROFILE_BY_ID_URL = "/users/{id}";
     private static final String UPDATE_PASSWORD_URL = "/users/me/password";
     private static final String UPDATE_PROFILE_PICTURE_URL = "/users/me/profile-picture";
+    private static final String FOLLOW_URL = "/users/{id}/follow";
+    private static final String UNFOLLOW_URL = "/users/{id}/unfollow";
 
     @Test
     void shouldSignUpReturningJsonAndCreatedHTTPStatus() {
@@ -1010,5 +1012,129 @@ class UserControllerTest {
         );
     }
 
+    @Test
+    void shouldFollowUser() {
+
+        UUID followerId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+
+        MvcTestResult result = mockMvc.post()
+                .uri(FOLLOW_URL, userId)
+                .with(jwt().jwt(token -> token.subject(followerId.toString())))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.NO_CONTENT);
+
+        verify(service).followUser(followerId, userId);
+    }
+
+    @Test
+    void shouldRejectFollowHimself() {
+
+        UUID followerId = UUID.randomUUID();
+
+        doThrow(new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Você não pode seguir a si mesmo"
+        )).when(service).followUser(followerId, followerId);
+
+        MvcTestResult result = mockMvc.post()
+                .uri(FOLLOW_URL, followerId)
+                .with(jwt().jwt(token -> token.subject(followerId.toString())))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.BAD_REQUEST);
+
+        verify(service).followUser(followerId, followerId);
+    }
+
+    @Test
+    void shouldReturn401WhenFollowIsUnauthenticated() {
+
+        UUID userId = UUID.randomUUID();
+
+        MvcTestResult result = mockMvc.post()
+                .uri(FOLLOW_URL, userId)
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.UNAUTHORIZED);
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void shouldReturn404WhenFollowUserNotFound() {
+
+        UUID followerId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+
+        doThrow(UserNotFoundException.class)
+                .when(service).followUser(followerId, userId);
+
+        MvcTestResult result = mockMvc.post()
+                .uri(FOLLOW_URL, userId)
+                .with(jwt().jwt(token -> token.subject(followerId.toString())))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.NOT_FOUND);
+
+        verify(service).followUser(followerId, userId);
+    }
+
+    @Test
+    void shouldUnfollowUser() {
+
+        UUID followerId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+
+        MvcTestResult result = mockMvc.post()
+                .uri(UNFOLLOW_URL, userId)
+                .with(jwt().jwt(token -> token.subject(followerId.toString())))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.NO_CONTENT);
+
+        verify(service).unfollowUser(followerId, userId);
+    }
+
+    @Test
+    void shouldReturn401WhenUnfollowIsUnauthenticated() {
+
+        UUID userId = UUID.randomUUID();
+
+        MvcTestResult result = mockMvc.post()
+                .uri(UNFOLLOW_URL, userId)
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.UNAUTHORIZED);
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void shouldReturn404WhenUnfollowUserNotFound() {
+
+        UUID followerId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+
+        doThrow(UserNotFoundException.class)
+                .when(service).unfollowUser(followerId, userId);
+
+        MvcTestResult result = mockMvc.post()
+                .uri(UNFOLLOW_URL, userId)
+                .with(jwt().jwt(token -> token.subject(followerId.toString())))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.NOT_FOUND);
+
+        verify(service).unfollowUser(followerId, userId);
+    }
 
 }
