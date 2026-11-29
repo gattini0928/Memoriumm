@@ -11,16 +11,19 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 
@@ -57,6 +60,7 @@ class UserControllerTest {
     private static final String PROFILE_URL = "/users/me";
     private static final String PROFILE_BY_ID_URL = "/users/{id}";
     private static final String UPDATE_PASSWORD_URL = "/users/me/password";
+    private static final String UPDATE_PROFILE_PICTURE_URL = "/users/me/profile-picture";
 
     @Test
     void shouldSignUpReturningJsonAndCreatedHTTPStatus() {
@@ -865,5 +869,146 @@ class UserControllerTest {
                 dto.newPassword()
         );
     }
+
+    @Test
+    void shouldUpdateProfilePicture() {
+
+        UUID uuid = UUID.randomUUID();
+
+        MockMultipartFile photo = new MockMultipartFile(
+                "photo",
+                "profile.png",
+                MediaType.IMAGE_PNG_VALUE,
+                new byte[]{1, 2, 3}
+        );
+
+        MvcTestResult result = mockMvc.put()
+                .uri(UPDATE_PROFILE_PICTURE_URL)
+                .multipart()
+                .file(photo)
+                .with(jwt().jwt(token -> token.subject(uuid.toString())))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.NO_CONTENT);
+
+        verify(service).updateProfilePicture(
+                eq(uuid),
+                any(MultipartFile.class)
+        );
+    }
+
+    @Test
+    void shouldReturn400WhenPhotoIsMissing() {
+
+        UUID uuid = UUID.randomUUID();
+
+        MvcTestResult result = mockMvc.put()
+                .uri(UPDATE_PROFILE_PICTURE_URL)
+                .multipart()
+                .with(jwt().jwt(token -> token.subject(uuid.toString())))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.BAD_REQUEST);
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void shouldReturn401WhenUpdateProfilePictureIsUnauthenticated() {
+
+        MockMultipartFile photo = new MockMultipartFile(
+                "photo",
+                "profile.png",
+                MediaType.IMAGE_PNG_VALUE,
+                new byte[]{1, 2, 3}
+        );
+
+        MvcTestResult result = mockMvc.put()
+                .uri(UPDATE_PROFILE_PICTURE_URL)
+                .multipart()
+                .file(photo)
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.UNAUTHORIZED);
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void shouldReturn404WhenUpdateProfilePictureUserNotFound() {
+
+        UUID uuid = UUID.randomUUID();
+
+        MockMultipartFile photo = new MockMultipartFile(
+                "photo",
+                "profile.png",
+                MediaType.IMAGE_PNG_VALUE,
+                new byte[]{1, 2, 3}
+        );
+
+        doThrow(UserNotFoundException.class)
+                .when(service).updateProfilePicture(
+                        eq(uuid),
+                        any(MultipartFile.class)
+                );
+
+        MvcTestResult result = mockMvc.put()
+                .uri(UPDATE_PROFILE_PICTURE_URL)
+                .multipart()
+                .file(photo)
+                .with(jwt().jwt(token -> token.subject(uuid.toString())))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.NOT_FOUND);
+
+        verify(service).updateProfilePicture(
+                eq(uuid),
+                any(MultipartFile.class)
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "Imagem vazia",
+            "Imagem maior que 5 MB",
+            "Formato inválido"
+    })
+    void shouldReturn400WhenProfilePictureIsInvalid(String message) {
+
+        UUID uuid = UUID.randomUUID();
+
+        MockMultipartFile photo = new MockMultipartFile(
+                "photo",
+                "profile.png",
+                MediaType.IMAGE_PNG_VALUE,
+                new byte[]{1, 2, 3}
+        );
+
+        doThrow(new IllegalArgumentException(message))
+                .when(service).updateProfilePicture(
+                        eq(uuid),
+                        any(MultipartFile.class)
+                );
+
+        MvcTestResult result = mockMvc.put()
+                .uri(UPDATE_PROFILE_PICTURE_URL)
+                .multipart()
+                .file(photo)
+                .with(jwt().jwt(token -> token.subject(uuid.toString())))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.BAD_REQUEST);
+
+        verify(service).updateProfilePicture(
+                eq(uuid),
+                any(MultipartFile.class)
+        );
+    }
+
 
 }
