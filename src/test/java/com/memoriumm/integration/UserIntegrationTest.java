@@ -2,6 +2,7 @@ package com.memoriumm.integration;
 
 import com.memoriumm.dtos.LoginRequestDTO;
 import com.memoriumm.entities.User;
+import com.memoriumm.exception.UserNotFoundException;
 import com.memoriumm.repositories.UserRepository;
 import com.memoriumm.services.S3Service;
 import org.junit.jupiter.api.Test;
@@ -22,6 +23,8 @@ import com.memoriumm.enums.PrivacyTypes;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
+
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -307,6 +310,69 @@ class UserIntegrationTest {
       return objectMapper.readTree(
               loginResult.getResponse().getContentAsString()
       ).get("accessToken").asText();
+   }
+
+   @Test
+   void shouldReturnUserProfileById() throws Exception {
+
+      CreateUserDTO userDTO = new CreateUserDTO(
+              "Maria Silva",
+              "maria@gmail.com",
+              "mariasilva",
+              "Password123#",
+              PrivacyTypes.PUBLIC
+      );
+
+      String token = createUserAndGetToken(userDTO);
+
+      User user = repository.findByEmailOrUsername(
+              userDTO.email(),
+              userDTO.username()
+      ).orElseThrow();
+
+      MvcTestResult result = mockMvc.get()
+              .uri("/users/{id}", user.getUuid())
+              .header("Authorization", "Bearer " + token)
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.OK);
+
+      assertThat(result).bodyJson()
+              .extractingPath("$.uuid")
+              .isEqualTo(user.getUuid().toString());
+
+      assertThat(result).bodyJson()
+              .extractingPath("$.username")
+              .isEqualTo(userDTO.username());
+   }
+
+   @Test
+   void shouldReturnUserNotFound() throws Exception {
+
+      CreateUserDTO userDTO = new CreateUserDTO(
+              "Maria Silva",
+              "maria@gmail.com",
+              "mariasilva",
+              "Password123#",
+              PrivacyTypes.PUBLIC
+      );
+
+      String token = createUserAndGetToken(userDTO);
+
+      UUID nonexistentId = UUID.randomUUID();
+
+      MvcTestResult result = mockMvc.get()
+              .uri("/users/{id}", nonexistentId)
+              .header("Authorization", "Bearer " + token)
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.NOT_FOUND);
+
+      assertThat(result).bodyJson()
+              .extractingPath("$.message")
+              .isEqualTo("Usuário não encontrado");
    }
 
 }
