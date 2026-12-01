@@ -701,6 +701,173 @@ class UserIntegrationTest {
               .isEqualTo(pictureKey);
    }
 
+   @Test
+   void shouldFollowUserSuccessfully() throws Exception {
+
+      CreateUserDTO firstUser = new CreateUserDTO(
+              "Maria Silva",
+              "maria@gmail.com",
+              "mariasilva",
+              "Password123#",
+              PrivacyTypes.PUBLIC
+      );
+
+      CreateUserDTO secondUser = new CreateUserDTO(
+              "João Silva",
+              "joao@gmail.com",
+              "joaosilva",
+              "Password123#",
+              PrivacyTypes.PUBLIC
+      );
+
+      String token = createUserAndGetToken(firstUser);
+
+      createUserAndGetToken(secondUser);
+
+      User follower = repository.findByEmailOrUsername(
+              firstUser.email(),
+              firstUser.username()
+      ).orElseThrow();
+
+      User followed = repository.findByEmailOrUsername(
+              secondUser.email(),
+              secondUser.username()
+      ).orElseThrow();
+
+      MvcTestResult result = mockMvc.post()
+              .uri("/users/{id}/follow", followed.getUuid())
+              .header("Authorization", "Bearer " + token)
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.NO_CONTENT);
+
+      MvcTestResult followersResult = mockMvc.get()
+              .uri("/users/{id}/followers", followed.getUuid())
+              .header("Authorization", "Bearer " + token)
+              .exchange();
+
+      assertThat(followersResult)
+              .hasStatus(HttpStatus.OK);
+
+      assertThat(followersResult).bodyJson()
+              .extractingPath("$[*].username")
+              .asArray()
+              .containsExactly(firstUser.username());
+
+      MvcTestResult followingResult = mockMvc.get()
+              .uri("/users/{id}/following", follower.getUuid())
+              .header("Authorization", "Bearer " + token)
+              .exchange();
+
+      assertThat(followingResult)
+              .hasStatus(HttpStatus.OK);
+
+      assertThat(followingResult).bodyJson()
+              .extractingPath("$[*].username")
+              .asArray()
+              .containsExactly(secondUser.username());
+   }
+
+   @Test
+   void shouldRejectFollowingYourself() throws Exception {
+
+      CreateUserDTO userDTO = new CreateUserDTO(
+              "Maria Silva",
+              "maria@gmail.com",
+              "mariasilva",
+              "Password123#",
+              PrivacyTypes.PUBLIC
+      );
+
+      String token = createUserAndGetToken(userDTO);
+
+      User user = repository.findByEmailOrUsername(
+              userDTO.email(),
+              userDTO.username()
+      ).orElseThrow();
+
+      MvcTestResult result = mockMvc.post()
+              .uri("/users/{id}/follow", user.getUuid())
+              .header("Authorization", "Bearer " + token)
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.BAD_REQUEST);
+   }
+
+   @Test
+   void shouldUnfollowUserSuccessfully() throws Exception {
+
+      CreateUserDTO firstUser = new CreateUserDTO(
+              "Maria Silva",
+              "maria@gmail.com",
+              "mariasilva",
+              "Password123#",
+              PrivacyTypes.PUBLIC
+      );
+
+      CreateUserDTO secondUser = new CreateUserDTO(
+              "João Silva",
+              "joao@gmail.com",
+              "joaosilva",
+              "Password123#",
+              PrivacyTypes.PUBLIC
+      );
+
+      String token = createUserAndGetToken(firstUser);
+
+      createUserAndGetToken(secondUser);
+
+      User follower = repository.findByEmailOrUsername(
+              firstUser.email(),
+              firstUser.username()
+      ).orElseThrow();
+
+      User followed = repository.findByEmailOrUsername(
+              secondUser.email(),
+              secondUser.username()
+      ).orElseThrow();
+
+      MvcTestResult followResult = mockMvc.post()
+              .uri("/users/{id}/follow", followed.getUuid())
+              .header("Authorization", "Bearer " + token)
+              .exchange();
+
+      assertThat(followResult)
+              .hasStatus(HttpStatus.NO_CONTENT);
+
+      MvcTestResult result = mockMvc.post()
+              .uri("/users/{id}/unfollow", followed.getUuid())
+              .header("Authorization", "Bearer " + token)
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.NO_CONTENT);
+
+      MvcTestResult followersResult = mockMvc.get()
+              .uri("/users/{id}/followers", followed.getUuid())
+              .header("Authorization", "Bearer " + token)
+              .exchange();
+
+      assertThat(followersResult)
+              .hasStatus(HttpStatus.OK);
+
+      assertThat(followersResult).bodyJson()
+              .isEqualTo("[]");
+
+      MvcTestResult followingResult = mockMvc.get()
+              .uri("/users/{id}/following", follower.getUuid())
+              .header("Authorization", "Bearer " + token)
+              .exchange();
+
+      assertThat(followingResult)
+              .hasStatus(HttpStatus.OK);
+
+      assertThat(followingResult).bodyJson()
+              .isEqualTo("[]");
+   }
+
 }
 
 
