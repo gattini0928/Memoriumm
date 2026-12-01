@@ -1,5 +1,6 @@
 package com.memoriumm.integration;
 
+import com.memoriumm.entities.User;
 import com.memoriumm.repositories.UserRepository;
 import com.memoriumm.services.S3Service;
 import org.junit.jupiter.api.Test;
@@ -80,6 +81,73 @@ class UserIntegrationTest {
       assertThat(repository.existsByUsername(dto.username()))
               .isTrue();
    }
+
+   @Test
+   void shouldRejectEmailAlreadyExists() {
+
+      User user = new User();
+      user.setName("Maria Silva");
+      user.setEmail("maria@gmail.com");
+      user.setUsername("mariaoriginal");
+      user.setPassword("Password123#");
+      user.setPrivacy(PrivacyTypes.PUBLIC);
+
+      repository.saveAndFlush(user);
+
+      CreateUserDTO dto = new CreateUserDTO(
+              "Maria Silva",
+              "maria@gmail.com",
+              "mariasilva",
+              "Password123#",
+              PrivacyTypes.PUBLIC
+      );
+
+      MvcTestResult result = mockMvc.post()
+              .uri("/users/auth/signup")
+              .contentType(MediaType.APPLICATION_JSON)
+              .content(objectMapper.writeValueAsString(dto))
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.CONFLICT);
+
+      assertThat(result).bodyJson()
+              .extractingPath("$.message")
+              .isEqualTo("Este e-mail já está cadastrado");
+
+      assertThat(repository.existsByUsername(dto.username()))
+              .isFalse();
+   }
+
+   @Test
+   void shouldRejectInvalidPayload() {
+
+      CreateUserDTO dto = new CreateUserDTO(
+              "",
+              "maria@gmail.com",
+              "mariasilva",
+              "Password123#",
+              PrivacyTypes.PRIVATE
+      );
+
+      MvcTestResult result = mockMvc.post()
+              .uri("/users/auth/signup")
+              .contentType(MediaType.APPLICATION_JSON)
+              .content(objectMapper.writeValueAsString(dto))
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.BAD_REQUEST);
+
+      assertThat(result).bodyJson()
+              .extractingPath("$.message")
+              .isEqualTo("O nome é obrigatório");
+
+      assertThat(repository.existsByUsername(dto.username()))
+              .isFalse();
+   }
+
+
 }
 
 
