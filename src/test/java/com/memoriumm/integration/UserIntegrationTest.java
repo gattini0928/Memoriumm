@@ -1,8 +1,9 @@
 package com.memoriumm.integration;
 
 import com.memoriumm.dtos.LoginRequestDTO;
+import com.memoriumm.dtos.UpdatePasswordDTO;
+import com.memoriumm.dtos.UpdateProfileDTO;
 import com.memoriumm.entities.User;
-import com.memoriumm.exception.UserNotFoundException;
 import com.memoriumm.repositories.UserRepository;
 import com.memoriumm.services.S3Service;
 import org.junit.jupiter.api.Test;
@@ -10,6 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,6 +29,10 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.web.multipart.MultipartFile;
+
+import static org.mockito.Mockito.*;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -373,6 +379,326 @@ class UserIntegrationTest {
       assertThat(result).bodyJson()
               .extractingPath("$.message")
               .isEqualTo("Usuário não encontrado");
+   }
+
+   @Test
+   void shouldUpdateUserProfile() throws Exception {
+
+      CreateUserDTO userDTO = new CreateUserDTO(
+              "Maria Silva",
+              "maria@gmail.com",
+              "mariasilva",
+              "Password123#",
+              PrivacyTypes.PUBLIC
+      );
+
+      String token = createUserAndGetToken(userDTO);
+
+      UpdateProfileDTO updateDTO = new UpdateProfileDTO(
+              "Maria Souza",
+              "mariasouza@gmail.com",
+              "mariasouza",
+              "Minha nova biografia",
+              PrivacyTypes.PRIVATE
+      );
+
+      MvcTestResult result = mockMvc.patch()
+              .uri("/users/me")
+              .header("Authorization", "Bearer " + token)
+              .contentType(MediaType.APPLICATION_JSON)
+              .content(objectMapper.writeValueAsString(updateDTO))
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.NO_CONTENT);
+
+      User updatedUser = repository.findByEmailOrUsername(
+              updateDTO.email(),
+              updateDTO.username()
+      ).orElseThrow();
+
+      assertThat(updatedUser.getName())
+              .isEqualTo(updateDTO.name());
+
+      assertThat(updatedUser.getEmail())
+              .isEqualTo(updateDTO.email());
+
+      assertThat(updatedUser.getUsername())
+              .isEqualTo(updateDTO.username());
+
+      assertThat(updatedUser.getBio())
+              .isEqualTo(updateDTO.bio());
+
+      assertThat(updatedUser.getPrivacy())
+              .isEqualTo(updateDTO.privacy());
+   }
+
+   @Test
+   void shouldRejectUpdateProfileWhenEmailAlreadyExists() throws Exception {
+
+      CreateUserDTO userDTO = new CreateUserDTO(
+              "Maria Silva",
+              "maria@gmail.com",
+              "mariasilva",
+              "Password123#",
+              PrivacyTypes.PUBLIC
+      );
+
+      CreateUserDTO secondUserDTO = new CreateUserDTO(
+              "João Silva",
+              "joao@gmail.com",
+              "joaosilva",
+              "Password123#",
+              PrivacyTypes.PUBLIC
+      );
+
+      String token = createUserAndGetToken(userDTO);
+
+      createUserAndGetToken(secondUserDTO);
+
+      UpdateProfileDTO updateDTO = new UpdateProfileDTO(
+              null,
+              secondUserDTO.email(),
+              null,
+              null,
+              null
+      );
+
+      MvcTestResult result = mockMvc.patch()
+              .uri("/users/me")
+              .header("Authorization", "Bearer " + token)
+              .contentType(MediaType.APPLICATION_JSON)
+              .content(objectMapper.writeValueAsString(updateDTO))
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.CONFLICT);
+
+      User user = repository.findByEmailOrUsername(
+              userDTO.email(),
+              userDTO.username()
+      ).orElseThrow();
+
+      assertThat(user.getEmail())
+              .isEqualTo(userDTO.email());
+   }
+
+   @Test
+   void shouldRejectUpdateProfileWhenNameIsInvalid() throws Exception {
+
+      CreateUserDTO userDTO = new CreateUserDTO(
+              "Maria Silva",
+              "maria@gmail.com",
+              "mariasilva",
+              "Password123#",
+              PrivacyTypes.PUBLIC
+      );
+
+      String token = createUserAndGetToken(userDTO);
+
+      UpdateProfileDTO updateDTO = new UpdateProfileDTO(
+              "",
+              null,
+              null,
+              null,
+              null
+      );
+
+      MvcTestResult result = mockMvc.patch()
+              .uri("/users/me")
+              .header("Authorization", "Bearer " + token)
+              .contentType(MediaType.APPLICATION_JSON)
+              .content(objectMapper.writeValueAsString(updateDTO))
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.BAD_REQUEST);
+
+      User user = repository.findByEmailOrUsername(
+              userDTO.email(),
+              userDTO.username()
+      ).orElseThrow();
+
+      assertThat(user.getName())
+              .isEqualTo(userDTO.name());
+   }
+
+   @Test
+   void shouldUpdatePasswordSuccessfully() throws Exception {
+
+      CreateUserDTO userDTO = new CreateUserDTO(
+              "Maria Silva",
+              "maria@gmail.com",
+              "mariasilva",
+              "Password123#",
+              PrivacyTypes.PUBLIC
+      );
+
+      String token = createUserAndGetToken(userDTO);
+
+      UpdatePasswordDTO updateDTO = new UpdatePasswordDTO(
+              userDTO.password(),
+              "NewPassword123#"
+      );
+
+      MvcTestResult result = mockMvc.put()
+              .uri("/users/me/password")
+              .header("Authorization", "Bearer " + token)
+              .contentType(MediaType.APPLICATION_JSON)
+              .content(objectMapper.writeValueAsString(updateDTO))
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.NO_CONTENT);
+
+      LoginRequestDTO loginDTO = new LoginRequestDTO(
+              userDTO.email(),
+              updateDTO.newPassword()
+      );
+
+      MvcTestResult loginResult = mockMvc.post()
+              .uri("/users/auth/login")
+              .contentType(MediaType.APPLICATION_JSON)
+              .content(objectMapper.writeValueAsString(loginDTO))
+              .exchange();
+
+      assertThat(loginResult)
+              .hasStatus(HttpStatus.OK);
+
+      assertThat(loginResult).bodyJson()
+              .extractingPath("$.accessToken")
+              .asString()
+              .isNotBlank();
+   }
+
+   @Test
+   void shouldRejectUpdateWhenCurrentPasswordIsInvalid() throws Exception {
+
+      CreateUserDTO userDTO = new CreateUserDTO(
+              "Maria Silva",
+              "maria@gmail.com",
+              "mariasilva",
+              "Password123#",
+              PrivacyTypes.PUBLIC
+      );
+
+      String token = createUserAndGetToken(userDTO);
+
+      UpdatePasswordDTO updateDTO = new UpdatePasswordDTO(
+              "WrongPassword123#",
+              "NewPassword123#"
+      );
+
+      MvcTestResult result = mockMvc.put()
+              .uri("/users/me/password")
+              .header("Authorization", "Bearer " + token)
+              .contentType(MediaType.APPLICATION_JSON)
+              .content(objectMapper.writeValueAsString(updateDTO))
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.BAD_REQUEST);
+
+      LoginRequestDTO loginDTO = new LoginRequestDTO(
+              userDTO.email(),
+              userDTO.password()
+      );
+
+      MvcTestResult loginResult = mockMvc.post()
+              .uri("/users/auth/login")
+              .contentType(MediaType.APPLICATION_JSON)
+              .content(objectMapper.writeValueAsString(loginDTO))
+              .exchange();
+
+      assertThat(loginResult)
+              .hasStatus(HttpStatus.OK);
+   }
+
+   @Test
+   void shouldRejectUpdateWhenNewPasswordIsInvalid() throws Exception {
+
+      CreateUserDTO userDTO = new CreateUserDTO(
+              "Maria Silva",
+              "maria@gmail.com",
+              "mariasilva",
+              "Password123#",
+              PrivacyTypes.PUBLIC
+      );
+
+      String token = createUserAndGetToken(userDTO);
+
+      UpdatePasswordDTO updateDTO = new UpdatePasswordDTO(
+              userDTO.password(),
+              "123"
+      );
+
+      MvcTestResult result = mockMvc.put()
+              .uri("/users/me/password")
+              .header("Authorization", "Bearer " + token)
+              .contentType(MediaType.APPLICATION_JSON)
+              .content(objectMapper.writeValueAsString(updateDTO))
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.BAD_REQUEST);
+
+      LoginRequestDTO loginDTO = new LoginRequestDTO(
+              userDTO.email(),
+              userDTO.password()
+      );
+
+      MvcTestResult loginResult = mockMvc.post()
+              .uri("/users/auth/login")
+              .contentType(MediaType.APPLICATION_JSON)
+              .content(objectMapper.writeValueAsString(loginDTO))
+              .exchange();
+
+      assertThat(loginResult)
+              .hasStatus(HttpStatus.OK);
+   }
+
+   @Test
+   void shouldUpdateProfilePicture() throws Exception {
+
+      CreateUserDTO userDTO = new CreateUserDTO(
+              "Maria Silva",
+              "maria@gmail.com",
+              "mariasilva",
+              "Password123#",
+              PrivacyTypes.PUBLIC
+      );
+
+      String token = createUserAndGetToken(userDTO);
+
+      MockMultipartFile photo = new MockMultipartFile(
+              "photo",
+              "profile.png",
+              MediaType.IMAGE_PNG_VALUE,
+              new byte[]{1, 2, 3}
+      );
+
+      String pictureKey = "profiles/test-picture.png";
+
+      when(s3Service.uploadProfilePicture(any(MultipartFile.class)))
+              .thenReturn(pictureKey);
+
+      MvcTestResult result = mockMvc.put()
+              .uri("/users/me/profile-picture")
+              .multipart()
+              .file(photo)
+              .header("Authorization", "Bearer " + token)
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.NO_CONTENT);
+
+      User user = repository.findByEmailOrUsername(
+              userDTO.email(),
+              userDTO.username()
+      ).orElseThrow();
+
+      assertThat(user.getProfilePicture())
+              .isEqualTo(pictureKey);
    }
 
 }
