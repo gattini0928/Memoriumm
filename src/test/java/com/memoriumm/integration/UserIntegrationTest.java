@@ -1,5 +1,6 @@
 package com.memoriumm.integration;
 
+import com.memoriumm.dtos.LoginRequestDTO;
 import com.memoriumm.entities.User;
 import com.memoriumm.repositories.UserRepository;
 import com.memoriumm.services.S3Service;
@@ -147,6 +148,102 @@ class UserIntegrationTest {
               .isFalse();
    }
 
+   @Test
+   void shouldLoginSuccessfully() {
+
+      CreateUserDTO userDTO = new CreateUserDTO(
+              "Maria Silva",
+              "maria@gmail.com",
+              "mariasilva",
+              "Password123#",
+              PrivacyTypes.PUBLIC
+      );
+
+      MvcTestResult signupResult = mockMvc.post()
+              .uri("/users/auth/signup")
+              .contentType(MediaType.APPLICATION_JSON)
+              .content(objectMapper.writeValueAsString(userDTO))
+              .exchange();
+
+      assertThat(signupResult)
+              .hasStatus(HttpStatus.CREATED);
+
+      LoginRequestDTO loginDTO = new LoginRequestDTO(
+              userDTO.email(),
+              userDTO.password()
+      );
+
+      MvcTestResult result = mockMvc.post()
+              .uri("/users/auth/login")
+              .contentType(MediaType.APPLICATION_JSON)
+              .content(objectMapper.writeValueAsString(loginDTO))
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.OK);
+
+      assertThat(result).bodyJson()
+              .extractingPath("$.accessToken")
+              .asString()
+              .isNotBlank();
+
+      assertThat(result).bodyJson()
+              .extractingPath("$.tokenType")
+              .isEqualTo("Bearer");
+   }
+
+   @Test
+   void shouldRejectLoginWhenUserDoesNotExist() {
+
+      LoginRequestDTO loginDTO = new LoginRequestDTO(
+              "teste@hotmail.com",
+              "Password!@3"
+      );
+
+      MvcTestResult result = mockMvc.post()
+              .uri("/users/auth/login")
+              .contentType(MediaType.APPLICATION_JSON)
+              .content(objectMapper.writeValueAsString(loginDTO))
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.UNAUTHORIZED);
+   }
+
+   @Test
+   void shouldRejectLoginWhenPasswordIsInvalid() {
+
+      CreateUserDTO userDTO = new CreateUserDTO(
+              "Maria Silva",
+              "maria@gmail.com",
+              "mariasilva",
+              "Password123#",
+              PrivacyTypes.PUBLIC
+      );
+
+      MvcTestResult signupResult = mockMvc.post()
+              .uri("/users/auth/signup")
+              .contentType(MediaType.APPLICATION_JSON)
+              .content(objectMapper.writeValueAsString(userDTO))
+              .exchange();
+
+      assertThat(signupResult)
+              .hasStatus(HttpStatus.CREATED);
+
+      LoginRequestDTO loginDTO = new LoginRequestDTO(
+              userDTO.email(),
+              "WrongPassword123#"
+      );
+
+      MvcTestResult result = mockMvc.post()
+              .uri("/users/auth/login")
+              .contentType(MediaType.APPLICATION_JSON)
+              .content(objectMapper.writeValueAsString(loginDTO))
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.UNAUTHORIZED);
+   }
 
 }
 
