@@ -245,6 +245,70 @@ class UserIntegrationTest {
               .hasStatus(HttpStatus.UNAUTHORIZED);
    }
 
+   @Test
+   void shouldRejectUnauthenticatedProfileAccess() {
+
+      MvcTestResult result = mockMvc.get()
+              .uri("/users/me")
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.UNAUTHORIZED);
+   }
+
+   @Test
+   void shouldReturnAuthenticatedUserProfile() throws Exception {
+
+      CreateUserDTO userDTO = new CreateUserDTO(
+              "Maria Silva",
+              "maria@gmail.com",
+              "mariasilva",
+              "Password123#",
+              PrivacyTypes.PUBLIC
+      );
+
+      String token = createUserAndGetToken(userDTO);
+
+      MvcTestResult result = mockMvc.get()
+              .uri("/users/me")
+              .header("Authorization", "Bearer " + token)
+              .exchange();
+
+      assertThat(result).hasStatus(HttpStatus.OK);
+
+      assertThat(result).bodyJson()
+              .extractingPath("$.username")
+              .isEqualTo(userDTO.username());
+   }
+
+   private String createUserAndGetToken(CreateUserDTO userDTO) throws Exception {
+
+      MvcTestResult signupResult = mockMvc.post()
+              .uri("/users/auth/signup")
+              .contentType(MediaType.APPLICATION_JSON)
+              .content(objectMapper.writeValueAsString(userDTO))
+              .exchange();
+
+      assertThat(signupResult).hasStatus(HttpStatus.CREATED);
+
+      LoginRequestDTO loginDTO = new LoginRequestDTO(
+              userDTO.email(),
+              userDTO.password()
+      );
+
+      MvcTestResult loginResult = mockMvc.post()
+              .uri("/users/auth/login")
+              .contentType(MediaType.APPLICATION_JSON)
+              .content(objectMapper.writeValueAsString(loginDTO))
+              .exchange();
+
+      assertThat(loginResult).hasStatus(HttpStatus.OK);
+
+      return objectMapper.readTree(
+              loginResult.getResponse().getContentAsString()
+      ).get("accessToken").asText();
+   }
+
 }
 
 
