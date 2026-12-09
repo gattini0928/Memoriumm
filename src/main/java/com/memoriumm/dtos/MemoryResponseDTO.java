@@ -1,0 +1,21 @@
+package com.memoriumm.dtos;
+
+import com.memoriumm.enums.PrivacyTypes;
+
+import java.time.LocalDateTime;
+import java.util.UUID;
+
+public record MemoryResponseDTO(
+        UUID uuid,
+        UserResponseDTO author,
+        String title,
+        String photo,
+        String description,
+        PrivacyTypes visibility,
+        boolean pinned,
+        long likesCount,
+        long autumnHypesCount,
+        long commentsCount,
+        LocalDateTime createdAt
+) {
+}

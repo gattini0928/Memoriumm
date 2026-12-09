@@ -8,6 +8,7 @@ import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.LocalDateTime;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 
@@ -49,7 +50,8 @@ public class Memory {
             joinColumns = @JoinColumn(name = "memory_id"),
             inverseJoinColumns = @JoinColumn(name = "user_id")
     )
-    private Set<User> likes;
+    @Builder.Default
+    private Set<User> likes = new HashSet<>();
 
     @ManyToMany
     @JoinTable(
@@ -57,7 +59,8 @@ public class Memory {
             joinColumns = @JoinColumn(name = "memory_id"),
             inverseJoinColumns = @JoinColumn(name = "user_id")
     )
-    private Set<User> autumnHypes;
+    @Builder.Default
+    private Set<User> autumnHypes = new HashSet<>();
 
     @ManyToMany
     @JoinTable(
@@ -65,9 +68,11 @@ public class Memory {
             joinColumns = @JoinColumn(name = "memory_id"),
             inverseJoinColumns = @JoinColumn(name = "tag_id")
     )
-    private Set<Tag> tags;
+    @Builder.Default
+    private Set<Tag> tags = new HashSet<>();
 
     @OneToMany(mappedBy = "memory")
-    private Set<Comment> comments;
+    @Builder.Default
+    private Set<Comment> comments = new HashSet<>();
 
 }

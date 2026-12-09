@@ -9,6 +9,7 @@ import org.springframework.web.multipart.MultipartFile;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 import java.io.IOException;
 
@@ -21,11 +22,18 @@ class S3ServiceTest {
     @Mock
     private S3Client s3Client;
 
+    @Mock
+    private S3Presigner s3Presigner;
+
     private S3Service service;
 
     @BeforeEach
     void setUp() {
-        service = new S3Service(s3Client, "test-bucket");
+        service = new S3Service(
+                s3Client,
+                s3Presigner,
+                "test-bucket"
+        );
     }
 
     @Test
@@ -103,7 +111,8 @@ class S3ServiceTest {
 
         String key = service.uploadProfilePicture(photo);
 
-        assertThat(key).startsWith("profiles/")
+        assertThat(key)
+                .startsWith("profiles/")
                 .endsWith(".png");
 
         verify(s3Client).putObject(
@@ -157,7 +166,7 @@ class S3ServiceTest {
         assertThatThrownBy(() ->
                 service.uploadProfilePicture(photo)
         ).isInstanceOf(IllegalStateException.class)
-                .hasMessage("Erro ao ler a imagem")
+                .hasMessage("Erro ao enviar imagem")
                 .hasCauseInstanceOf(IOException.class);
 
         verifyNoInteractions(s3Client);
