@@ -12,6 +12,10 @@ import com.memoriumm.mappers.MemoryMapper;
 import com.memoriumm.repositories.MemoryRepository;
 import com.memoriumm.repositories.UserRepository;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -41,6 +45,18 @@ public class MemoryService {
         this.mapper = mapper;
     }
 
+    private void requireOwner(UUID userID) {
+
+        Authentication authentication =
+                SecurityContextHolder.getContext().getAuthentication();
+
+        if (!(authentication instanceof JwtAuthenticationToken jwt)
+                || !userID.toString().equals(jwt.getToken().getSubject())) {
+
+            throw new AccessDeniedException("Acesso negado");
+        }
+    }
+
     @Transactional
     public MemoryResponseDTO publish(
             UUID userID,
@@ -49,6 +65,8 @@ public class MemoryService {
             String description,
             PrivacyTypes visibility
     ) {
+
+        requireOwner(userID);
 
         User user = userRepository.findById(userID)
                 .orElseThrow(UserNotFoundException::new);
