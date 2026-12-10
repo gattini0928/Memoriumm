@@ -29,8 +29,10 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
+
+import com.memoriumm.repositories.FollowRequestRepository;
+import jakarta.persistence.EntityManager;
 
 import static org.mockito.Mockito.*;
 
@@ -54,11 +56,84 @@ class UserIntegrationTest {
    @Autowired
    private UserRepository repository;
 
+   @Autowired
+   private FollowRequestRepository followRequestRepository;
+
+   @Autowired
+   private EntityManager entityManager;
+
    @MockitoBean
    private S3Service s3Service;
 
    @Test
    void contextLoads() {
+   }
+
+   private record FollowScenario(
+           UUID requesterId,
+           UUID recipientId,
+           String requesterToken,
+           String recipientToken
+   ) {
+   }
+
+   private FollowScenario createFollowScenario() throws Exception {
+
+      CreateUserDTO requesterDTO = new CreateUserDTO(
+              "Maria Silva",
+              "maria@gmail.com",
+              "mariasilva",
+              "Password123#",
+              PrivacyTypes.PUBLIC
+      );
+
+      CreateUserDTO recipientDTO = new CreateUserDTO(
+              "João Silva",
+              "joao@gmail.com",
+              "joaosilva",
+              "Password123#",
+              PrivacyTypes.PRIVATE
+      );
+
+      String requesterToken = createUserAndGetToken(requesterDTO);
+      String recipientToken = createUserAndGetToken(recipientDTO);
+
+      User requester = repository.findByEmailOrUsername(
+              requesterDTO.email(),
+              requesterDTO.username()
+      ).orElseThrow();
+
+      User recipient = repository.findByEmailOrUsername(
+              recipientDTO.email(),
+              recipientDTO.username()
+      ).orElseThrow();
+
+      return new FollowScenario(
+              requester.getUuid(),
+              recipient.getUuid(),
+              requesterToken,
+              recipientToken
+      );
+   }
+
+   private UUID sendFollowRequest(FollowScenario scenario) {
+
+      MvcTestResult result = mockMvc.post()
+              .uri("/users/{id}/follow", scenario.recipientId())
+              .header("Authorization",
+                      "Bearer " + scenario.requesterToken())
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.NO_CONTENT);
+
+      entityManager.flush();
+      entityManager.clear();
+
+      return followRequestRepository
+              .findAllByRecipient_Uuid(scenario.recipientId())
+              .getFirst()
+              .getUuid();
    }
 
    @Test
@@ -865,6 +940,272 @@ class UserIntegrationTest {
               .hasStatus(HttpStatus.OK);
 
       assertThat(followingResult).bodyJson()
+              .isEqualTo("[]");
+   }
+
+   @Test
+   void shouldRequestToFollowPrivateUser() throws Exception {
+
+      FollowScenario scenario = createFollowScenario();
+
+      UUID requestId = sendFollowRequest(scenario);
+
+      assertThat(followRequestRepository.existsById(requestId))
+              .isTrue();
+
+      MvcTestResult followersResult = mockMvc.get()
+              .uri("/users/{id}/followers", scenario.recipientId())
+              .header("Authorization",
+                      "Bearer " + scenario.recipientToken())
+              .exchange();
+
+      assertThat(followersResult)
+              .hasStatus(HttpStatus.OK);
+
+      assertThat(followersResult).bodyJson()
+              .isEqualTo("[]");
+
+      MvcTestResult followingResult = mockMvc.get()
+              .uri("/users/{id}/following", scenario.requesterId())
+              .header("Authorization",
+                      "Bearer " + scenario.requesterToken())
+              .exchange();
+
+      assertThat(followingResult)
+              .hasStatus(HttpStatus.OK);
+
+      assertThat(followingResult).bodyJson()
+              .isEqualTo("[]");
+   }
+
+   @Test
+   void shouldReturnReceivedFollowRequests() throws Exception {
+
+      FollowScenario scenario = createFollowScenario();
+
+      UUID requestId = sendFollowRequest(scenario);
+
+      MvcTestResult result = mockMvc.get()
+              .uri("/users/me/follow-requests")
+              .header("Authorization",
+                      "Bearer " + scenario.recipientToken())
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.OK);
+
+      assertThat(result).bodyJson()
+              .extractingPath("$[0].uuid")
+              .isEqualTo(requestId.toString());
+
+      assertThat(result).bodyJson()
+              .extractingPath("$[0].requester.username")
+              .isEqualTo("mariasilva");
+   }
+
+   @Test
+   void shouldAcceptFollowRequestSuccessfully() throws Exception {
+
+      FollowScenario scenario = createFollowScenario();
+
+      UUID requestId = sendFollowRequest(scenario);
+
+      MvcTestResult result = mockMvc.post()
+              .uri("/users/me/follow-requests/{id}/accept", requestId)
+              .header("Authorization",
+                      "Bearer " + scenario.recipientToken())
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.NO_CONTENT);
+
+      entityManager.flush();
+      entityManager.clear();
+
+      assertThat(followRequestRepository.existsById(requestId))
+              .isFalse();
+
+      MvcTestResult followersResult = mockMvc.get()
+              .uri("/users/{id}/followers", scenario.recipientId())
+              .header("Authorization",
+                      "Bearer " + scenario.recipientToken())
+              .exchange();
+
+      assertThat(followersResult)
+              .hasStatus(HttpStatus.OK);
+
+      assertThat(followersResult).bodyJson()
+              .extractingPath("$[*].username")
+              .asArray()
+              .containsExactly("mariasilva");
+
+      MvcTestResult followingResult = mockMvc.get()
+              .uri("/users/{id}/following", scenario.requesterId())
+              .header("Authorization",
+                      "Bearer " + scenario.requesterToken())
+              .exchange();
+
+      assertThat(followingResult)
+              .hasStatus(HttpStatus.OK);
+
+      assertThat(followingResult).bodyJson()
+              .extractingPath("$[*].username")
+              .asArray()
+              .containsExactly("joaosilva");
+   }
+
+   @Test
+   void shouldRejectFollowRequestSuccessfully() throws Exception {
+
+      FollowScenario scenario = createFollowScenario();
+
+      UUID requestId = sendFollowRequest(scenario);
+
+      MvcTestResult result = mockMvc.post()
+              .uri("/users/me/follow-requests/{id}/reject", requestId)
+              .header("Authorization",
+                      "Bearer " + scenario.recipientToken())
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.NO_CONTENT);
+
+      entityManager.flush();
+      entityManager.clear();
+
+      assertThat(followRequestRepository.existsById(requestId))
+              .isFalse();
+
+      User recipient = repository.findById(
+              scenario.recipientId()
+      ).orElseThrow();
+
+      User requester = repository.findById(
+              scenario.requesterId()
+      ).orElseThrow();
+
+      assertThat(recipient.getFollowers()).isEmpty();
+      assertThat(requester.getFollowing()).isEmpty();
+   }
+
+   @Test
+   void shouldCancelPendingFollowRequestSuccessfully() throws Exception {
+
+      FollowScenario scenario = createFollowScenario();
+
+      UUID requestId = sendFollowRequest(scenario);
+
+      MvcTestResult result = mockMvc.post()
+              .uri("/users/{id}/unfollow", scenario.recipientId())
+              .header("Authorization",
+                      "Bearer " + scenario.requesterToken())
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.NO_CONTENT);
+
+      entityManager.flush();
+      entityManager.clear();
+
+      assertThat(followRequestRepository.existsById(requestId))
+              .isFalse();
+
+      User recipient = repository.findById(
+              scenario.recipientId()
+      ).orElseThrow();
+
+      User requester = repository.findById(
+              scenario.requesterId()
+      ).orElseThrow();
+
+      assertThat(recipient.getFollowers()).isEmpty();
+      assertThat(requester.getFollowing()).isEmpty();
+   }
+
+   @Test
+   void shouldNotDuplicateFollowRequests() throws Exception {
+
+      FollowScenario scenario = createFollowScenario();
+
+      UUID requestId = sendFollowRequest(scenario);
+
+      MvcTestResult result = mockMvc.post()
+              .uri("/users/{id}/follow", scenario.recipientId())
+              .header("Authorization",
+                      "Bearer " + scenario.requesterToken())
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.NO_CONTENT);
+
+      entityManager.flush();
+      entityManager.clear();
+
+      assertThat(followRequestRepository
+              .findAllByRecipient_Uuid(scenario.recipientId()))
+              .hasSize(1);
+
+      assertThat(followRequestRepository.existsById(requestId))
+              .isTrue();
+   }
+
+   @Test
+   void shouldNotAcceptOwnSentFollowRequest() throws Exception {
+
+      FollowScenario scenario = createFollowScenario();
+
+      UUID requestId = sendFollowRequest(scenario);
+
+      MvcTestResult result = mockMvc.post()
+              .uri("/users/me/follow-requests/{id}/accept", requestId)
+              .header("Authorization",
+                      "Bearer " + scenario.requesterToken())
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.FORBIDDEN);
+
+      assertThat(followRequestRepository.existsById(requestId))
+              .isTrue();
+   }
+
+   @Test
+   void shouldNotRejectAnotherUsersFollowRequest() throws Exception {
+
+      FollowScenario scenario = createFollowScenario();
+
+      UUID requestId = sendFollowRequest(scenario);
+
+      MvcTestResult result = mockMvc.post()
+              .uri("/users/me/follow-requests/{id}/reject", requestId)
+              .header("Authorization",
+                      "Bearer " + scenario.requesterToken())
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.FORBIDDEN);
+
+      assertThat(followRequestRepository.existsById(requestId))
+              .isTrue();
+   }
+
+   @Test
+   void shouldNotSeeSentFollowRequestsAsReceived() throws Exception {
+
+      FollowScenario scenario = createFollowScenario();
+
+      sendFollowRequest(scenario);
+
+      MvcTestResult result = mockMvc.get()
+              .uri("/users/me/follow-requests")
+              .header("Authorization",
+                      "Bearer " + scenario.requesterToken())
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.OK);
+
+      assertThat(result).bodyJson()
               .isEqualTo("[]");
    }
 

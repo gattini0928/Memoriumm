@@ -37,6 +37,12 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
+import com.memoriumm.dtos.FollowRequestDTO;
+import com.memoriumm.exception.FollowRequestNotFoundException;
+import org.springframework.security.access.AccessDeniedException;
+
+import java.util.List;
+
 @WebMvcTest(UserController.class)
 @Import({SecurityConfig.class, GlobalExceptionHandler.class})
 class UserControllerTest {
@@ -66,6 +72,9 @@ class UserControllerTest {
     private static final String UNFOLLOW_URL = "/users/{id}/unfollow";
     private static final String FOLLOWERS_URL = "/users/{id}/followers";
     private static final String FOLLOWING_URL = "/users/{id}/following";
+    private static final String FOLLOW_REQUESTS_URL = "/users/me/follow-requests";
+    private static final String ACCEPT_FOLLOW_REQUEST_URL = "/users/me/follow-requests/{requestId}/accept";
+    private static final String REJECT_FOLLOW_REQUEST_URL = "/users/me/follow-requests/{requestId}/reject";
 
     @Test
     void shouldSignUpReturningJsonAndCreatedHTTPStatus() {
@@ -1349,4 +1358,233 @@ class UserControllerTest {
 
         verify(service).getAllUserFollowing(userId);
     }
+
+    @Test
+    void shouldReturnAllFollowRequests() {
+
+        UUID userId = UUID.randomUUID();
+        UUID requestId = UUID.randomUUID();
+
+        UserResponseDTO requester = new UserResponseDTO(
+                UUID.randomUUID(),
+                "Maria Silva",
+                "mariasilva",
+                null,
+                null,
+                PrivacyTypes.PUBLIC,
+                LocalDateTime.now(),
+                0,
+                0
+        );
+
+        FollowRequestDTO request = new FollowRequestDTO(
+                requestId,
+                requester,
+                LocalDateTime.now()
+        );
+
+        when(service.getAllFollowRequests(userId))
+                .thenReturn(List.of(request));
+
+        MvcTestResult result = mockMvc.get()
+                .uri(FOLLOW_REQUESTS_URL)
+                .with(jwt().jwt(token -> token.subject(userId.toString())))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.OK)
+                .hasContentTypeCompatibleWith(MediaType.APPLICATION_JSON);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$[0].uuid")
+                .isEqualTo(requestId.toString());
+
+        assertThat(result).bodyJson()
+                .extractingPath("$[0].requester.username")
+                .isEqualTo("mariasilva");
+
+        verify(service).getAllFollowRequests(userId);
+    }
+
+    @Test
+    void shouldReturnEmptyFollowRequests() {
+
+        UUID userId = UUID.randomUUID();
+
+        when(service.getAllFollowRequests(userId))
+                .thenReturn(List.of());
+
+        MvcTestResult result = mockMvc.get()
+                .uri(FOLLOW_REQUESTS_URL)
+                .with(jwt().jwt(token -> token.subject(userId.toString())))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.OK);
+
+        assertThat(result).bodyJson()
+                .isEqualTo("[]");
+
+        verify(service).getAllFollowRequests(userId);
+    }
+
+    @Test
+    void shouldReturn401WhenFollowRequestsIsUnauthenticated() {
+
+        MvcTestResult result = mockMvc.get()
+                .uri(FOLLOW_REQUESTS_URL)
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.UNAUTHORIZED);
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void shouldAcceptFollowRequest() {
+
+        UUID userId = UUID.randomUUID();
+        UUID requestId = UUID.randomUUID();
+
+        MvcTestResult result = mockMvc.post()
+                .uri(ACCEPT_FOLLOW_REQUEST_URL, requestId)
+                .with(jwt().jwt(token -> token.subject(userId.toString())))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.NO_CONTENT);
+
+        verify(service).acceptFollowRequest(userId, requestId);
+    }
+
+    @Test
+    void shouldReturn401WhenAcceptFollowRequestIsUnauthenticated() {
+
+        UUID requestId = UUID.randomUUID();
+
+        MvcTestResult result = mockMvc.post()
+                .uri(ACCEPT_FOLLOW_REQUEST_URL, requestId)
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.UNAUTHORIZED);
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void shouldReturn404WhenAcceptFollowRequestNotFound() {
+
+        UUID userId = UUID.randomUUID();
+        UUID requestId = UUID.randomUUID();
+
+        doThrow(FollowRequestNotFoundException.class)
+                .when(service).acceptFollowRequest(userId, requestId);
+
+        MvcTestResult result = mockMvc.post()
+                .uri(ACCEPT_FOLLOW_REQUEST_URL, requestId)
+                .with(jwt().jwt(token -> token.subject(userId.toString())))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.NOT_FOUND);
+
+        verify(service).acceptFollowRequest(userId, requestId);
+    }
+
+    @Test
+    void shouldReturn403WhenAcceptFollowRequestIsForbidden() {
+
+        UUID userId = UUID.randomUUID();
+        UUID requestId = UUID.randomUUID();
+
+        doThrow(new AccessDeniedException("Acesso negado"))
+                .when(service).acceptFollowRequest(userId, requestId);
+
+        MvcTestResult result = mockMvc.post()
+                .uri(ACCEPT_FOLLOW_REQUEST_URL, requestId)
+                .with(jwt().jwt(token -> token.subject(userId.toString())))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.FORBIDDEN);
+
+        verify(service).acceptFollowRequest(userId, requestId);
+    }
+
+    @Test
+    void shouldRejectFollowRequest() {
+
+        UUID userId = UUID.randomUUID();
+        UUID requestId = UUID.randomUUID();
+
+        MvcTestResult result = mockMvc.post()
+                .uri(REJECT_FOLLOW_REQUEST_URL, requestId)
+                .with(jwt().jwt(token -> token.subject(userId.toString())))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.NO_CONTENT);
+
+        verify(service).rejectFollowRequest(userId, requestId);
+    }
+
+    @Test
+    void shouldReturn401WhenRejectFollowRequestIsUnauthenticated() {
+
+        UUID requestId = UUID.randomUUID();
+
+        MvcTestResult result = mockMvc.post()
+                .uri(REJECT_FOLLOW_REQUEST_URL, requestId)
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.UNAUTHORIZED);
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void shouldReturn404WhenRejectFollowRequestNotFound() {
+
+        UUID userId = UUID.randomUUID();
+        UUID requestId = UUID.randomUUID();
+
+        doThrow(FollowRequestNotFoundException.class)
+                .when(service).rejectFollowRequest(userId, requestId);
+
+        MvcTestResult result = mockMvc.post()
+                .uri(REJECT_FOLLOW_REQUEST_URL, requestId)
+                .with(jwt().jwt(token -> token.subject(userId.toString())))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.NOT_FOUND);
+
+        verify(service).rejectFollowRequest(userId, requestId);
+    }
+
+    @Test
+    void shouldReturn403WhenRejectFollowRequestIsForbidden() {
+
+        UUID userId = UUID.randomUUID();
+        UUID requestId = UUID.randomUUID();
+
+        doThrow(new AccessDeniedException("Acesso negado"))
+                .when(service).rejectFollowRequest(userId, requestId);
+
+        MvcTestResult result = mockMvc.post()
+                .uri(REJECT_FOLLOW_REQUEST_URL, requestId)
+                .with(jwt().jwt(token -> token.subject(userId.toString())))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.FORBIDDEN);
+
+        verify(service).rejectFollowRequest(userId, requestId);
+    }
+
+
+
 }

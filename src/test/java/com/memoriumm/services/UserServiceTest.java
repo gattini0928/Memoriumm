@@ -1,12 +1,15 @@
 package com.memoriumm.services;
 
+import com.memoriumm.dtos.FollowRequestDTO;
 import com.memoriumm.dtos.LoginResponseDTO;
 import com.memoriumm.dtos.UpdateProfileDTO;
 import com.memoriumm.dtos.UserResponseDTO;
+import com.memoriumm.entities.FollowRequest;
 import com.memoriumm.entities.User;
 import com.memoriumm.enums.PrivacyTypes;
 import com.memoriumm.exception.*;
 import com.memoriumm.mappers.UserMapper;
+import com.memoriumm.repositories.FollowRequestRepository;
 import com.memoriumm.repositories.UserRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -25,7 +28,9 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -42,6 +47,9 @@ class UserServiceTest {
 
     @Mock
     private UserRepository repository;
+
+    @Mock
+    private FollowRequestRepository followRequestRepository;
 
     @Mock
     private UserMapper mapper;
@@ -781,6 +789,7 @@ class UserServiceTest {
 
         User user = new User();
         user.setUuid(UUID.randomUUID());
+        user.setPrivacy(PrivacyTypes.PUBLIC);
 
         User follower = new User();
         follower.setUuid(UUID.randomUUID());
@@ -797,6 +806,14 @@ class UserServiceTest {
 
         assertThat(user.getFollowers()).contains(follower);
         assertThat(follower.getFollowing()).contains(user);
+
+        verify(followRequestRepository)
+                .deleteByRequester_UuidAndRecipient_Uuid(
+                        follower.getUuid(), user.getUuid()
+                );
+
+        verify(followRequestRepository, never())
+                .save(any(FollowRequest.class));
     }
 
     @Test
@@ -893,6 +910,11 @@ class UserServiceTest {
 
         assertThat(user.getFollowers()).doesNotContain(follower);
         assertThat(follower.getFollowing()).doesNotContain(user);
+
+        verify(followRequestRepository)
+                .deleteByRequester_UuidAndRecipient_Uuid(
+                        follower.getUuid(), user.getUuid()
+                );
     }
 
     @Test
@@ -946,6 +968,379 @@ class UserServiceTest {
         ).isInstanceOf(AccessDeniedException.class);
 
         verifyNoInteractions(repository);
+    }
+
+    @Test
+    void shouldRequestToFollowPrivateUser() {
+
+        User user = new User();
+        user.setUuid(UUID.randomUUID());
+        user.setPrivacy(PrivacyTypes.PRIVATE);
+
+        User follower = new User();
+        follower.setUuid(UUID.randomUUID());
+
+        authenticateUser(follower.getUuid());
+
+        when(repository.findById(user.getUuid()))
+                .thenReturn(Optional.of(user));
+
+        when(repository.findById(follower.getUuid()))
+                .thenReturn(Optional.of(follower));
+
+        service.followUser(follower.getUuid(), user.getUuid());
+
+        assertThat(user.getFollowers()).isEmpty();
+        assertThat(follower.getFollowing()).isEmpty();
+
+        verify(followRequestRepository).save(
+                argThat(request ->
+                        request.getRequester().equals(follower)
+                                && request.getRecipient().equals(user)
+                )
+        );
+    }
+
+    @Test
+    void shouldNotDuplicateFollowRequest() {
+
+        User user = new User();
+        user.setUuid(UUID.randomUUID());
+        user.setPrivacy(PrivacyTypes.PRIVATE);
+
+        User follower = new User();
+        follower.setUuid(UUID.randomUUID());
+
+        authenticateUser(follower.getUuid());
+
+        when(repository.findById(user.getUuid()))
+                .thenReturn(Optional.of(user));
+
+        when(repository.findById(follower.getUuid()))
+                .thenReturn(Optional.of(follower));
+
+        when(followRequestRepository
+                .existsByRequester_UuidAndRecipient_Uuid(
+                        follower.getUuid(), user.getUuid()
+                )).thenReturn(true);
+
+        service.followUser(follower.getUuid(), user.getUuid());
+
+        verify(followRequestRepository, never())
+                .save(any(FollowRequest.class));
+
+        assertThat(user.getFollowers()).isEmpty();
+        assertThat(follower.getFollowing()).isEmpty();
+    }
+
+    @Test
+    void shouldNotFollowUserAgain() {
+
+        User user = new User();
+        user.setUuid(UUID.randomUUID());
+
+        User follower = new User();
+        follower.setUuid(UUID.randomUUID());
+
+        user.getFollowers().add(follower);
+        follower.getFollowing().add(user);
+
+        authenticateUser(follower.getUuid());
+
+        when(repository.findById(user.getUuid()))
+                .thenReturn(Optional.of(user));
+
+        when(repository.findById(follower.getUuid()))
+                .thenReturn(Optional.of(follower));
+
+        service.followUser(follower.getUuid(), user.getUuid());
+
+        assertThat(user.getFollowers()).containsExactly(follower);
+        assertThat(follower.getFollowing()).containsExactly(user);
+
+        verifyNoInteractions(followRequestRepository);
+    }
+
+    @Test
+    void shouldCancelPendingFollowRequest() {
+
+        User user = new User();
+        user.setUuid(UUID.randomUUID());
+        user.setPrivacy(PrivacyTypes.PRIVATE);
+
+        User follower = new User();
+        follower.setUuid(UUID.randomUUID());
+
+        authenticateUser(follower.getUuid());
+
+        when(repository.findById(user.getUuid()))
+                .thenReturn(Optional.of(user));
+
+        when(repository.findById(follower.getUuid()))
+                .thenReturn(Optional.of(follower));
+
+        service.unfollowUser(follower.getUuid(), user.getUuid());
+
+        verify(followRequestRepository)
+                .deleteByRequester_UuidAndRecipient_Uuid(
+                        follower.getUuid(), user.getUuid()
+                );
+
+        assertThat(user.getFollowers()).isEmpty();
+        assertThat(follower.getFollowing()).isEmpty();
+    }
+
+    @Test
+    void shouldReturnAllFollowRequests() {
+
+        UUID userId = UUID.randomUUID();
+
+        User requester = new User();
+        requester.setUuid(UUID.randomUUID());
+
+        FollowRequest request = new FollowRequest();
+        request.setUuid(UUID.randomUUID());
+        request.setRequester(requester);
+        request.setCreatedAt(LocalDateTime.now());
+
+        UserResponseDTO requesterDTO = mock(UserResponseDTO.class);
+
+        authenticateUser(userId);
+
+        when(followRequestRepository.findAllByRecipient_Uuid(userId))
+                .thenReturn(List.of(request));
+
+        when(mapper.toDTO(requester))
+                .thenReturn(requesterDTO);
+
+        List<FollowRequestDTO> result =
+                service.getAllFollowRequests(userId);
+
+        assertThat(result).hasSize(1);
+
+        assertThat(result.getFirst().uuid())
+                .isEqualTo(request.getUuid());
+
+        assertThat(result.getFirst().requester())
+                .isEqualTo(requesterDTO);
+
+        assertThat(result.getFirst().createdAt())
+                .isEqualTo(request.getCreatedAt());
+    }
+
+    @Test
+    void shouldReturnEmptyFollowRequests() {
+
+        UUID userId = UUID.randomUUID();
+
+        authenticateUser(userId);
+
+        when(followRequestRepository.findAllByRecipient_Uuid(userId))
+                .thenReturn(List.of());
+
+        assertThat(service.getAllFollowRequests(userId))
+                .isEmpty();
+    }
+
+    @Test
+    void shouldRejectUnauthorizedFollowRequestsAccess() {
+
+        UUID userId = UUID.randomUUID();
+
+        authenticateUser(UUID.randomUUID());
+
+        assertThatThrownBy(() ->
+                service.getAllFollowRequests(userId)
+        ).isInstanceOf(AccessDeniedException.class);
+
+        verifyNoInteractions(followRequestRepository);
+    }
+
+    @Test
+    void shouldAcceptFollowRequest() {
+
+        User recipient = new User();
+        recipient.setUuid(UUID.randomUUID());
+
+        User requester = new User();
+        requester.setUuid(UUID.randomUUID());
+
+        FollowRequest request = new FollowRequest();
+        request.setUuid(UUID.randomUUID());
+        request.setRecipient(recipient);
+        request.setRequester(requester);
+
+        authenticateUser(recipient.getUuid());
+
+        when(followRequestRepository.findById(request.getUuid()))
+                .thenReturn(Optional.of(request));
+
+        service.acceptFollowRequest(
+                recipient.getUuid(), request.getUuid()
+        );
+
+        assertThat(recipient.getFollowers()).contains(requester);
+        assertThat(requester.getFollowing()).contains(recipient);
+
+        verify(followRequestRepository).delete(request);
+    }
+
+    @Test
+    void shouldRejectAcceptWhenFollowRequestNotFound() {
+
+        UUID userId = UUID.randomUUID();
+        UUID requestId = UUID.randomUUID();
+
+        authenticateUser(userId);
+
+        when(followRequestRepository.findById(requestId))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() ->
+                service.acceptFollowRequest(userId, requestId)
+        ).isInstanceOf(FollowRequestNotFoundException.class);
+
+        verify(followRequestRepository, never())
+                .delete(any(FollowRequest.class));
+    }
+
+    @Test
+    void shouldRejectAcceptWhenUserIsNotRecipient() {
+
+        UUID anotherUserId = UUID.randomUUID();
+
+        User recipient = new User();
+        recipient.setUuid(UUID.randomUUID());
+
+        User requester = new User();
+        requester.setUuid(UUID.randomUUID());
+
+        FollowRequest request = new FollowRequest();
+        request.setUuid(UUID.randomUUID());
+        request.setRecipient(recipient);
+        request.setRequester(requester);
+
+        authenticateUser(anotherUserId);
+
+        when(followRequestRepository.findById(request.getUuid()))
+                .thenReturn(Optional.of(request));
+
+        assertThatThrownBy(() ->
+                service.acceptFollowRequest(
+                        anotherUserId, request.getUuid()
+                )
+        ).isInstanceOf(AccessDeniedException.class);
+
+        assertThat(recipient.getFollowers()).isEmpty();
+        assertThat(requester.getFollowing()).isEmpty();
+
+        verify(followRequestRepository, never())
+                .delete(any(FollowRequest.class));
+    }
+
+    @Test
+    void shouldRejectUnauthorizedAcceptFollowRequest() {
+
+        UUID userId = UUID.randomUUID();
+        UUID requestId = UUID.randomUUID();
+
+        authenticateUser(UUID.randomUUID());
+
+        assertThatThrownBy(() ->
+                service.acceptFollowRequest(userId, requestId)
+        ).isInstanceOf(AccessDeniedException.class);
+
+        verifyNoInteractions(followRequestRepository);
+    }
+
+    @Test
+    void shouldRejectFollowRequest() {
+
+        User recipient = new User();
+        recipient.setUuid(UUID.randomUUID());
+
+        User requester = new User();
+        requester.setUuid(UUID.randomUUID());
+
+        FollowRequest request = new FollowRequest();
+        request.setUuid(UUID.randomUUID());
+        request.setRecipient(recipient);
+        request.setRequester(requester);
+
+        authenticateUser(recipient.getUuid());
+
+        when(followRequestRepository.findById(request.getUuid()))
+                .thenReturn(Optional.of(request));
+
+        service.rejectFollowRequest(
+                recipient.getUuid(), request.getUuid()
+        );
+
+        assertThat(recipient.getFollowers()).isEmpty();
+        assertThat(requester.getFollowing()).isEmpty();
+
+        verify(followRequestRepository).delete(request);
+    }
+
+    @Test
+    void shouldRejectWhenFollowRequestNotFound() {
+
+        UUID userId = UUID.randomUUID();
+        UUID requestId = UUID.randomUUID();
+
+        authenticateUser(userId);
+
+        when(followRequestRepository.findById(requestId))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() ->
+                service.rejectFollowRequest(userId, requestId)
+        ).isInstanceOf(FollowRequestNotFoundException.class);
+
+        verify(followRequestRepository, never())
+                .delete(any(FollowRequest.class));
+    }
+
+    @Test
+    void shouldRejectWhenUserIsNotRecipient() {
+
+        UUID anotherUserId = UUID.randomUUID();
+
+        User recipient = new User();
+        recipient.setUuid(UUID.randomUUID());
+
+        FollowRequest request = new FollowRequest();
+        request.setUuid(UUID.randomUUID());
+        request.setRecipient(recipient);
+
+        authenticateUser(anotherUserId);
+
+        when(followRequestRepository.findById(request.getUuid()))
+                .thenReturn(Optional.of(request));
+
+        assertThatThrownBy(() ->
+                service.rejectFollowRequest(
+                        anotherUserId, request.getUuid()
+                )
+        ).isInstanceOf(AccessDeniedException.class);
+
+        verify(followRequestRepository, never())
+                .delete(any(FollowRequest.class));
+    }
+
+    @Test
+    void shouldRejectUnauthorizedRejectFollowRequest() {
+
+        UUID userId = UUID.randomUUID();
+        UUID requestId = UUID.randomUUID();
+
+        authenticateUser(UUID.randomUUID());
+
+        assertThatThrownBy(() ->
+                service.rejectFollowRequest(userId, requestId)
+        ).isInstanceOf(AccessDeniedException.class);
+
+        verifyNoInteractions(followRequestRepository);
     }
 
     @Test
