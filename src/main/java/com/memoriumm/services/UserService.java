@@ -1,21 +1,21 @@
 package com.memoriumm.services;
 
+import com.memoriumm.dtos.FollowRequestDTO;
 import com.memoriumm.dtos.LoginResponseDTO;
 import com.memoriumm.dtos.UpdateProfileDTO;
 import com.memoriumm.dtos.UserResponseDTO;
+import com.memoriumm.entities.FollowRequest;
 import com.memoriumm.entities.User;
 import com.memoriumm.enums.PrivacyTypes;
-import com.memoriumm.exception.EmailAlreadyExistsException;
-import com.memoriumm.exception.InvalidPasswordException;
-import com.memoriumm.exception.UserNotFoundException;
-import com.memoriumm.exception.UsernameAlreadyExistsException;
+import com.memoriumm.exception.*;
 import com.memoriumm.mappers.UserMapper;
+import com.memoriumm.repositories.FollowRequestRepository;
 import com.memoriumm.repositories.UserRepository;
 import com.memoriumm.validators.EmailValidator;
 import com.memoriumm.validators.NameValidator;
 import com.memoriumm.validators.PasswordValidator;
 import com.memoriumm.validators.UsernameValidator;
-import jakarta.transaction.Transactional;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -44,14 +44,17 @@ public class UserService {
     private final UserMapper mapper;
     private final S3Service s3Service;
     private final JwtEncoder jwtEncoder;
+    private final FollowRequestRepository followRequestRepository;
 
     public UserService(UserRepository repository, PasswordEncoder passwordEncoder,
-                       UserMapper mapper, S3Service s3Service, JwtEncoder jwtEncoder) {
+                       UserMapper mapper, S3Service s3Service, JwtEncoder jwtEncoder,
+                        FollowRequestRepository followRequestRepository) {
         this.repository = repository;
         this.passwordEncoder = passwordEncoder;
         this.mapper = mapper;
         this.s3Service = s3Service;
         this.jwtEncoder = jwtEncoder;
+        this.followRequestRepository = followRequestRepository;
     }
 
     public UserResponseDTO create(String name,
@@ -166,6 +169,33 @@ public class UserService {
         User follower = repository.findById(followerId)
                 .orElseThrow(UserNotFoundException::new);
 
+        if (user.getFollowers().contains(follower)) {
+            return;
+        }
+
+        if (user.getPrivacy() == PrivacyTypes.PRIVATE) {
+
+            if (!followRequestRepository
+                    .existsByRequester_UuidAndRecipient_Uuid(
+                            followerId, userId
+                    )) {
+
+                FollowRequest request = FollowRequest.builder()
+                        .requester(follower)
+                        .recipient(user)
+                        .build();
+
+                followRequestRepository.save(request);
+            }
+
+            return;
+        }
+
+        followRequestRepository
+                .deleteByRequester_UuidAndRecipient_Uuid(
+                        followerId, userId
+                );
+
         user.getFollowers().add(follower);
         follower.getFollowing().add(user);
     }
@@ -181,8 +211,67 @@ public class UserService {
         User follower = repository.findById(followerId)
                 .orElseThrow(UserNotFoundException::new);
 
+        followRequestRepository
+                .deleteByRequester_UuidAndRecipient_Uuid(
+                        followerId, userId
+                );
+
         user.getFollowers().remove(follower);
         follower.getFollowing().remove(user);
+    }
+
+    @Transactional(readOnly = true)
+    public List<FollowRequestDTO> getAllFollowRequests(UUID userId) {
+
+        requireOwner(userId);
+
+        List<FollowRequestDTO> requests = new ArrayList<>();
+
+        for (FollowRequest request :
+                followRequestRepository.findAllByRecipient_Uuid(userId)) {
+
+            requests.add(new FollowRequestDTO(
+                    request.getUuid(),
+                    mapper.toDTO(request.getRequester()),
+                    request.getCreatedAt()
+            ));
+        }
+
+        return requests;
+    }
+
+    @Transactional
+    public void acceptFollowRequest(UUID userId, UUID requestId) {
+
+        requireOwner(userId);
+
+        FollowRequest request = followRequestRepository
+                .findById(requestId)
+                .orElseThrow(FollowRequestNotFoundException::new);
+
+        User recipient = request.getRecipient();
+        User requester = request.getRequester();
+
+        requireOwner(recipient.getUuid());
+
+        recipient.getFollowers().add(requester);
+        requester.getFollowing().add(recipient);
+
+        followRequestRepository.delete(request);
+    }
+
+    @Transactional
+    public void rejectFollowRequest(UUID userId, UUID requestId) {
+
+        requireOwner(userId);
+
+        FollowRequest request = followRequestRepository
+                .findById(requestId)
+                .orElseThrow(FollowRequestNotFoundException::new);
+
+        requireOwner(request.getRecipient().getUuid());
+
+        followRequestRepository.delete(request);
     }
 
     public Set<UserResponseDTO> getAllUserFollowers(UUID id) {

@@ -144,4 +144,12 @@ public class GlobalExceptionHandler {
                 .body(new ErrorResponse(ex.getMessage()));
     }
 
+    @ExceptionHandler(FollowRequestNotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleFollowRequestNotFound(
+            FollowRequestNotFoundException ex
+    ) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(new ErrorResponse(ex.getMessage()));
+    }
+
 }

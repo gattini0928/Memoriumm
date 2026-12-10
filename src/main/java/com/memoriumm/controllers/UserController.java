@@ -12,6 +12,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -142,6 +143,50 @@ public class UserController {
         );
 
         service.unfollowUser(followerID, id);
+
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/me/follow-requests")
+    public ResponseEntity<List<FollowRequestDTO>> getAllFollowRequests(
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+
+        UUID userId = UUID.fromString(
+                Objects.requireNonNull(jwt.getSubject())
+        );
+
+        return ResponseEntity.ok(
+                service.getAllFollowRequests(userId)
+        );
+    }
+
+    @PostMapping("/me/follow-requests/{requestId}/accept")
+    public ResponseEntity<Void> acceptFollowRequest(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID requestId
+    ) {
+
+        UUID userId = UUID.fromString(
+                Objects.requireNonNull(jwt.getSubject())
+        );
+
+        service.acceptFollowRequest(userId, requestId);
+
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/me/follow-requests/{requestId}/reject")
+    public ResponseEntity<Void> rejectFollowRequest(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID requestId
+    ) {
+
+        UUID userId = UUID.fromString(
+                Objects.requireNonNull(jwt.getSubject())
+        );
+
+        service.rejectFollowRequest(userId, requestId);
 
         return ResponseEntity.noContent().build();
     }
