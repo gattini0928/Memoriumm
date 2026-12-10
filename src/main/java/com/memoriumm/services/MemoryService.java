@@ -4,10 +4,7 @@ import com.memoriumm.dtos.MemoryResponseDTO;
 import com.memoriumm.entities.Memory;
 import com.memoriumm.entities.User;
 import com.memoriumm.enums.PrivacyTypes;
-import com.memoriumm.exception.InvalidDescriptionException;
-import com.memoriumm.exception.InvalidTitleException;
-import com.memoriumm.exception.InvalidVisibilityException;
-import com.memoriumm.exception.UserNotFoundException;
+import com.memoriumm.exception.*;
 import com.memoriumm.mappers.MemoryMapper;
 import com.memoriumm.repositories.MemoryRepository;
 import com.memoriumm.repositories.UserRepository;
@@ -22,6 +19,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -122,5 +120,14 @@ public class MemoryService {
                     }
                 }
         );
+    }
+
+    public MemoryResponseDTO findMemoryByID(UUID id){
+
+        Memory memory = repository.findById(id)
+                .orElseThrow(MemoryNotFoundException::new);
+
+        return mapper.toDTO(memory);
+
     }
 }
