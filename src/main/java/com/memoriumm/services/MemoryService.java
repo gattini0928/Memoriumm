@@ -19,7 +19,9 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.HashSet;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -122,12 +124,58 @@ public class MemoryService {
         );
     }
 
-    public MemoryResponseDTO findMemoryByID(UUID id){
+    private boolean canViewMemory(Memory memory, UUID viewerID) {
+
+        User author = memory.getUser();
+
+        if (author.getUuid().equals(viewerID)) {
+            return true;
+        }
+
+        if (memory.getVisibility() != PrivacyTypes.PUBLIC) {
+            return false;
+        }
+
+        if (author.getPrivacy() == PrivacyTypes.PUBLIC) {
+            return true;
+        }
+
+        return author.getFollowers().stream()
+                .anyMatch(follower -> follower.getUuid().equals(viewerID));
+    }
+
+    @Transactional(readOnly = true)
+    public MemoryResponseDTO findMemoryByID(UUID id, UUID viewerID) {
 
         Memory memory = repository.findById(id)
                 .orElseThrow(MemoryNotFoundException::new);
 
-        return mapper.toDTO(memory);
+        if (!canViewMemory(memory, viewerID)) {
+            throw new MemoryNotFoundException();
+        }
 
+        return mapper.toDTO(memory);
+    }
+
+    @Transactional(readOnly = true)
+    public Set<MemoryResponseDTO> getAllUserMemories(
+            UUID id,
+            UUID viewerID
+    ) {
+
+        if (!userRepository.existsById(id)) {
+            throw new UserNotFoundException();
+        }
+
+        Set<MemoryResponseDTO> memories = new HashSet<>();
+
+        for (Memory memory : repository.findAllByUser_Uuid(id)) {
+
+            if (canViewMemory(memory, viewerID)) {
+                memories.add(mapper.toDTO(memory));
+            }
+        }
+
+        return memories;
     }
 }
