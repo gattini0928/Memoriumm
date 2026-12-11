@@ -350,4 +350,95 @@ public class MemoryService {
 
         registerDeleteAfterCommit(memory.getPhoto());
     }
+
+    @Transactional
+    public MemoryResponseDTO likeMemory(UUID userID, UUID memoryID) {
+
+        requireOwner(userID);
+
+        Memory memory = repository.findById(memoryID)
+                .orElseThrow(MemoryNotFoundException::new);
+
+        if (!canViewMemory(memory, userID)) {
+            throw new MemoryNotFoundException();
+        }
+
+        User user = userRepository.findById(userID)
+                .orElseThrow(UserNotFoundException::new);
+
+        memory.getLikes().add(user);
+
+        Memory likedMemory = repository.save(memory);
+
+        return mapper.toDTO(likedMemory, userID);
+    }
+
+    @Transactional
+    public MemoryResponseDTO unlikeMemory(UUID userID, UUID memoryID) {
+
+        requireOwner(userID);
+
+        Memory memory = repository.findById(memoryID)
+                .orElseThrow(MemoryNotFoundException::new);
+
+        if (!canViewMemory(memory, userID)) {
+            throw new MemoryNotFoundException();
+        }
+
+        User user = userRepository.findById(userID)
+                .orElseThrow(UserNotFoundException::new);
+
+        memory.getLikes().remove(user);
+
+        Memory unlikedMemory = repository.save(memory);
+
+        return mapper.toDTO(unlikedMemory, userID);
+    }
+
+    @Transactional
+    public MemoryResponseDTO autumnHypeMemory(UUID userID, UUID memoryID) {
+
+        requireOwner(userID);
+
+        Memory memory = repository.findById(memoryID)
+                .orElseThrow(MemoryNotFoundException::new);
+
+        if (!canViewMemory(memory, userID)) {
+            throw new MemoryNotFoundException();
+        }
+
+        User user = userRepository.findById(userID)
+                .orElseThrow(UserNotFoundException::new);
+
+        memory.getAutumnHypes().add(user);
+
+        Memory autumnHypedMemory = repository.save(memory);
+
+        return mapper.toDTO(autumnHypedMemory, userID);
+    }
+
+    @Transactional
+    public MemoryResponseDTO undoAutumnHypeMemory(UUID userID, UUID memoryID) {
+
+        requireOwner(userID);
+
+        Memory memory = repository.findById(memoryID)
+                .orElseThrow(MemoryNotFoundException::new);
+
+        if (!canViewMemory(memory, userID)) {
+            throw new MemoryNotFoundException();
+        }
+
+        User user = userRepository.findById(userID)
+                .orElseThrow(UserNotFoundException::new);
+
+        memory.getAutumnHypes().remove(user);
+
+        Memory removedAutumnHypedMemory = repository.save(memory);
+
+        return mapper.toDTO(removedAutumnHypedMemory, userID);
+    }
+
+
+
 }
