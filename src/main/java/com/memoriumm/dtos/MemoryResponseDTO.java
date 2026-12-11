@@ -3,6 +3,7 @@ package com.memoriumm.dtos;
 import com.memoriumm.enums.PrivacyTypes;
 
 import java.time.LocalDateTime;
+import java.util.Set;
 import java.util.UUID;
 
 public record MemoryResponseDTO(
@@ -16,6 +17,7 @@ public record MemoryResponseDTO(
         long likesCount,
         long autumnHypesCount,
         long commentsCount,
-        LocalDateTime createdAt
+        LocalDateTime createdAt,
+        Set<TagResponseDTO> tags
 ) {
 }

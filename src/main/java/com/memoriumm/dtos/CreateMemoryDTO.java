@@ -6,6 +6,8 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.Set;
+
 public record CreateMemoryDTO(
 
         @NotBlank(message = "O título é obrigatório")
@@ -20,7 +22,9 @@ public record CreateMemoryDTO(
         String description,
 
         @NotNull(message = "Visibilidade obrigatória")
-        PrivacyTypes visibility
+        PrivacyTypes visibility,
+
+        Set<Integer> tagIds
 
 ) {
 }

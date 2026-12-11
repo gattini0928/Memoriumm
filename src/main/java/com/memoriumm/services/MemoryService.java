@@ -1,13 +1,17 @@
 package com.memoriumm.services;
 
 import com.memoriumm.dtos.MemoryResponseDTO;
+import com.memoriumm.dtos.TagResponseDTO;
 import com.memoriumm.dtos.UpdateMemoryDTO;
 import com.memoriumm.entities.Memory;
+import com.memoriumm.entities.Tag;
 import com.memoriumm.entities.User;
 import com.memoriumm.enums.PrivacyTypes;
+import com.memoriumm.enums.TagType;
 import com.memoriumm.exception.*;
 import com.memoriumm.mappers.MemoryMapper;
 import com.memoriumm.repositories.MemoryRepository;
+import com.memoriumm.repositories.TagRepository;
 import com.memoriumm.repositories.UserRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.AccessDeniedException;
@@ -28,17 +32,20 @@ public class MemoryService {
 
     private final MemoryRepository repository;
     private final UserRepository userRepository;
+    private final TagRepository tagRepository;
     private final S3Service s3Service;
     private final MemoryMapper mapper;
 
     public MemoryService(
             MemoryRepository repository,
             UserRepository userRepository,
+            TagRepository tagRepository,
             S3Service s3Service,
             MemoryMapper mapper
     ) {
         this.repository = repository;
         this.userRepository = userRepository;
+        this.tagRepository = tagRepository;
         this.s3Service = s3Service;
         this.mapper = mapper;
     }
@@ -55,13 +62,45 @@ public class MemoryService {
         }
     }
 
+    private Set<Tag> resolveTags(Set<Integer> tagIds, UUID userID) {
+
+        if (tagIds == null || tagIds.isEmpty()) {
+            return new HashSet<>();
+        }
+
+        List<Tag> tags = tagRepository.findAllById(tagIds);
+
+        if (tags.size() != tagIds.size()) {
+            throw new IllegalArgumentException("Uma ou mais tags não existem");
+        }
+
+        for (Tag tag : tags) {
+
+            if (tag.getVisibility() == TagType.DEFAULT
+                    || tag.getVisibility() == TagType.COMMUNITY) {
+                continue;
+            }
+
+            if (tag.getVisibility() == TagType.PRIVATE
+                    && tag.getCreatedBy() != null
+                    && tag.getCreatedBy().getUuid().equals(userID)) {
+                continue;
+            }
+
+            throw new AccessDeniedException("Você não pode utilizar esta tag");
+        }
+
+        return new HashSet<>(tags);
+    }
+
     @Transactional
     public MemoryResponseDTO publish(
             UUID userID,
             String title,
             MultipartFile photo,
             String description,
-            PrivacyTypes visibility
+            PrivacyTypes visibility,
+            Set<Integer> tagIds
     ) {
 
         requireOwner(userID);
@@ -93,10 +132,11 @@ public class MemoryService {
         memory.setPhoto(memoryPhoto);
         memory.setDescription(description);
         memory.setVisibility(visibility);
+        memory.setTags(resolveTags(tagIds, userID));
 
         Memory savedMemory = repository.save(memory);
 
-        return mapper.toDTO(savedMemory);
+        return mapper.toDTO(savedMemory, userID);
     }
 
     private void registerUploadRollback(String key) {
@@ -176,7 +216,7 @@ public class MemoryService {
             throw new MemoryNotFoundException();
         }
 
-        return mapper.toDTO(memory);
+        return mapper.toDTO(memory, viewerID);
     }
 
     @Transactional(readOnly = true)
@@ -196,13 +236,12 @@ public class MemoryService {
         for (Memory memory : repository.findAllByUser_Uuid(id)) {
 
             if (canViewMemory(memory, viewerID)) {
-                memories.add(mapper.toDTO(memory));
+                memories.add(mapper.toDTO(memory, viewerID));
             }
         }
 
         return memories;
     }
-
 
     @Transactional(readOnly = true)
     public List<MemoryResponseDTO> getAllMemories(UUID viewerID) {
@@ -215,7 +254,7 @@ public class MemoryService {
                         PrivacyTypes.PUBLIC
                 )
                 .stream()
-                .map(mapper::toDTO)
+                .map(memory -> mapper.toDTO(memory, viewerID))
                 .toList();
     }
 
@@ -230,7 +269,7 @@ public class MemoryService {
                         viewerID
                 )
                 .stream()
-                .map(mapper::toDTO)
+                .map(memory -> mapper.toDTO(memory, viewerID))
                 .toList();
     }
 
@@ -285,9 +324,16 @@ public class MemoryService {
             registerDeleteAfterCommit(oldMemoryPhoto);
         }
 
+        if (dto.tagIds() != null) {
+            Set<Tag> tags = resolveTags(dto.tagIds(), userID);
+
+            memory.getTags().clear();
+            memory.getTags().addAll(tags);
+        }
+
         Memory updatedMemory = repository.save(memory);
 
-        return mapper.toDTO(updatedMemory);
+        return mapper.toDTO(updatedMemory, userID);
     }
 
     @Transactional

@@ -2,21 +2,31 @@ package com.memoriumm.mappers;
 
 import com.memoriumm.dtos.MemoryResponseDTO;
 import com.memoriumm.entities.Memory;
+import com.memoriumm.enums.TagType;
 import com.memoriumm.services.S3Service;
 import org.springframework.stereotype.Component;
+
+import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Component
 public class MemoryMapper {
 
     private final UserMapper userMapper;
     private final S3Service s3Service;
+    private final TagMapper tagMapper;
 
-    public MemoryMapper(UserMapper userMapper, S3Service s3Service) {
+    public MemoryMapper(
+            UserMapper userMapper,
+            S3Service s3Service,
+            TagMapper tagMapper
+    ) {
         this.userMapper = userMapper;
-        this.s3Service =  s3Service;
+        this.s3Service = s3Service;
+        this.tagMapper = tagMapper;
     }
 
-    public MemoryResponseDTO toDTO(Memory memory) {
+    public MemoryResponseDTO toDTO(Memory memory, UUID viewerID) {
 
         return new MemoryResponseDTO(
                 memory.getUuid(),
@@ -29,7 +39,20 @@ public class MemoryMapper {
                 memory.getLikes().size(),
                 memory.getAutumnHypes().size(),
                 memory.getComments().size(),
-                memory.getCreatedAt()
+                memory.getCreatedAt(),
+                memory.getTags()
+                        .stream()
+                        .filter(tag ->
+                                tag.getVisibility() == TagType.DEFAULT
+                                        || tag.getVisibility() == TagType.COMMUNITY
+                                        || (
+                                        tag.getVisibility() == TagType.PRIVATE
+                                                && tag.getCreatedBy() != null
+                                                && tag.getCreatedBy().getUuid().equals(viewerID)
+                                )
+                        )
+                        .map(tagMapper::toDTO)
+                        .collect(Collectors.toSet())
         );
     }
 }
