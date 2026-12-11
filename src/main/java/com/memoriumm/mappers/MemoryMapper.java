@@ -1,6 +1,7 @@
 package com.memoriumm.mappers;
 
 import com.memoriumm.dtos.MemoryResponseDTO;
+import com.memoriumm.dtos.UserMemoryResponse;
 import com.memoriumm.entities.Memory;
 import com.memoriumm.enums.TagType;
 import com.memoriumm.services.S3Service;
@@ -39,6 +40,10 @@ public class MemoryMapper {
                 memory.getLikes().size(),
                 memory.getAutumnHypes().size(),
                 memory.getComments().size(),
+                memory.getLikes().stream()
+                        .anyMatch(user -> user.getUuid().equals(viewerID)),
+                memory.getAutumnHypes().stream()
+                        .anyMatch(user -> user.getUuid().equals(viewerID)),
                 memory.getCreatedAt(),
                 memory.getTags()
                         .stream()
@@ -50,6 +55,46 @@ public class MemoryMapper {
                                                 && tag.getCreatedBy() != null
                                                 && tag.getCreatedBy().getUuid().equals(viewerID)
                                 )
+                        )
+                        .map(tagMapper::toDTO)
+                        .collect(Collectors.toSet())
+        );
+    }
+
+    public UserMemoryResponse toDTOUserMemory(
+            Memory memory,
+            UUID viewerID,
+            boolean favorited
+    ) {
+        return new UserMemoryResponse(
+                memory.getUuid(),
+                userMapper.toDTO(memory.getUser()),
+                memory.getTitle(),
+                s3Service.generatePresignedUrl(memory.getPhoto()),
+                memory.getDescription(),
+                memory.getVisibility(),
+                memory.isPinned(),
+                memory.getLikes().size(),
+                memory.getAutumnHypes().size(),
+                memory.getComments().size(),
+
+                memory.getLikes().stream()
+                        .anyMatch(user -> user.getUuid().equals(viewerID)),
+
+                memory.getAutumnHypes().stream()
+                        .anyMatch(user -> user.getUuid().equals(viewerID)),
+
+                favorited,
+
+                memory.getCreatedAt(),
+
+                memory.getTags().stream()
+                        .filter(tag ->
+                                tag.getVisibility() == TagType.DEFAULT
+                                        || tag.getVisibility() == TagType.COMMUNITY
+                                        || (tag.getVisibility() == TagType.PRIVATE
+                                        && tag.getCreatedBy() != null
+                                        && tag.getCreatedBy().getUuid().equals(viewerID))
                         )
                         .map(tagMapper::toDTO)
                         .collect(Collectors.toSet())

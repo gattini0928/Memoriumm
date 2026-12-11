@@ -11,7 +11,11 @@ import java.util.Set;
 import java.util.UUID;
 
 public interface MemoryRepository extends JpaRepository<Memory, UUID> {
-    Set<Memory> findAllByUser_Uuid(UUID userID);
+
+    List<Memory> findAllByUser_UuidOrderByCreatedAtDesc(UUID userID);
+
+    List<Memory> findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDesc(UUID userID);
+
     @Query("""
     SELECT DISTINCT m FROM Memory m
     WHERE m.visibility = :visibility
@@ -23,13 +27,15 @@ public interface MemoryRepository extends JpaRepository<Memory, UUID> {
             WHERE f.uuid = :viewerID
         )
     )
-    ORDER BY m.createdAt DESC
+    ORDER BY random()
     """)
+
     List<Memory> findForYouMemories(
             @Param("viewerID") UUID viewerID,
             @Param("visibility") PrivacyTypes visibility,
             @Param("publicPrivacy") PrivacyTypes publicPrivacy
     );
+
     List<Memory> findAllByVisibilityAndUser_Followers_UuidOrderByCreatedAtDesc(
             PrivacyTypes visibility,
             UUID viewerID

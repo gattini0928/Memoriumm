@@ -3,6 +3,7 @@ package com.memoriumm.services;
 import com.memoriumm.dtos.MemoryResponseDTO;
 import com.memoriumm.dtos.TagResponseDTO;
 import com.memoriumm.dtos.UpdateMemoryDTO;
+import com.memoriumm.dtos.UserMemoryResponse;
 import com.memoriumm.entities.Memory;
 import com.memoriumm.entities.Tag;
 import com.memoriumm.entities.User;
@@ -25,6 +26,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.*;
+import java.util.stream.Collectors;
 
 @Service
 @Slf4j
@@ -220,7 +222,29 @@ public class MemoryService {
     }
 
     @Transactional(readOnly = true)
-    public Set<MemoryResponseDTO> getAllUserMemories(
+    public Set<UserMemoryResponse> getAllUserMemories(UUID userID) {
+
+        requireOwner(userID);
+
+        Set<UUID> favoriteIds = userRepository.findFavoriteIds(userID);
+
+        Set<UserMemoryResponse> memories = new LinkedHashSet<>();
+
+        for (Memory memory : repository
+                .findAllByUser_UuidOrderByCreatedAtDesc(userID)) {
+
+            boolean favorited = favoriteIds.contains(memory.getUuid());
+
+            memories.add(
+                    mapper.toDTOUserMemory(memory, userID, favorited)
+            );
+        }
+
+        return memories;
+    }
+
+    @Transactional(readOnly = true)
+    public Set<MemoryResponseDTO> getAllUserProfileMemories(
             UUID id,
             UUID viewerID
     ) {
@@ -231,9 +255,10 @@ public class MemoryService {
             throw new UserNotFoundException();
         }
 
-        Set<MemoryResponseDTO> memories = new HashSet<>();
+        Set<MemoryResponseDTO> memories = new LinkedHashSet<>();
 
-        for (Memory memory : repository.findAllByUser_Uuid(id)) {
+        for (Memory memory : repository
+                .findAllByUser_UuidOrderByCreatedAtDesc(id)) {
 
             if (canViewMemory(memory, viewerID)) {
                 memories.add(mapper.toDTO(memory, viewerID));
@@ -244,7 +269,7 @@ public class MemoryService {
     }
 
     @Transactional(readOnly = true)
-    public List<MemoryResponseDTO> getAllMemories(UUID viewerID) {
+    public Set<MemoryResponseDTO> getAllMemories(UUID viewerID) {
 
         requireOwner(viewerID);
 
@@ -255,11 +280,11 @@ public class MemoryService {
                 )
                 .stream()
                 .map(memory -> mapper.toDTO(memory, viewerID))
-                .toList();
+                .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
     @Transactional(readOnly = true)
-    public List<MemoryResponseDTO> getAllFollowingMemories(UUID viewerID) {
+    public Set<MemoryResponseDTO> getAllFollowingMemories(UUID viewerID) {
 
         requireOwner(viewerID);
 
@@ -270,7 +295,7 @@ public class MemoryService {
                 )
                 .stream()
                 .map(memory -> mapper.toDTO(memory, viewerID))
-                .toList();
+                .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
     @Transactional
@@ -439,6 +464,119 @@ public class MemoryService {
         return mapper.toDTO(removedAutumnHypedMemory, userID);
     }
 
+    @Transactional
+    public UserMemoryResponse favoriteMemory(UUID userID, UUID memoryID) {
 
+        requireOwner(userID);
+
+        Memory memory = repository.findById(memoryID)
+                .orElseThrow(MemoryNotFoundException::new);
+
+        if (!canViewMemory(memory, userID)) {
+            throw new MemoryNotFoundException();
+        }
+
+        User user = userRepository.findById(userID)
+                .orElseThrow(UserNotFoundException::new);
+
+        user.getFavorites().add(memory);
+
+        userRepository.save(user);
+
+        return mapper.toDTOUserMemory(memory, userID, true);
+    }
+
+    @Transactional
+    public UserMemoryResponse undoFavoriteMemory(UUID userID, UUID memoryID) {
+
+        requireOwner(userID);
+
+        Memory memory = repository.findById(memoryID)
+                .orElseThrow(MemoryNotFoundException::new);
+
+        if (!canViewMemory(memory, userID)) {
+            throw new MemoryNotFoundException();
+        }
+
+        User user = userRepository.findById(userID)
+                .orElseThrow(UserNotFoundException::new);
+
+        user.getFavorites().remove(memory);
+
+        return mapper.toDTOUserMemory(memory, userID, false);
+    }
+
+    @Transactional(readOnly = true)
+    public Set<UserMemoryResponse> getAllUserFavoriteMemories(UUID userID) {
+
+        requireOwner(userID);
+
+        User user = userRepository.findById(userID)
+                .orElseThrow(UserNotFoundException::new);
+
+        return user.getFavorites().stream()
+                .filter(memory -> canViewMemory(memory, userID))
+                .sorted(Comparator.comparing(Memory::getCreatedAt).reversed())
+                .map(memory -> mapper.toDTOUserMemory(memory, userID, true))
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    @Transactional
+    public UserMemoryResponse pinMemory(UUID userID, UUID memoryID) {
+
+        requireOwner(userID);
+
+        Memory memory = repository.findById(memoryID)
+                .orElseThrow(MemoryNotFoundException::new);
+
+        requireOwner(memory.getUser().getUuid());
+
+        memory.setPinned(true);
+
+        repository.save(memory);
+
+        boolean favorited = userRepository.findFavoriteIds(userID)
+                .contains(memoryID);
+
+        return mapper.toDTOUserMemory(memory, userID, favorited);
+    }
+
+    @Transactional
+    public UserMemoryResponse undoPinMemory(UUID userID, UUID memoryID) {
+
+        requireOwner(userID);
+
+        Memory memory = repository.findById(memoryID)
+                .orElseThrow(MemoryNotFoundException::new);
+
+        requireOwner(memory.getUser().getUuid());
+
+        memory.setPinned(false);
+
+        repository.save(memory);
+
+        boolean favorited = userRepository.findFavoriteIds(userID)
+                .contains(memoryID);
+
+        return mapper.toDTOUserMemory(memory, userID, favorited);
+    }
+
+    @Transactional(readOnly = true)
+    public Set<UserMemoryResponse> getAllUserPinnedMemories(UUID userID) {
+
+        requireOwner(userID);
+
+        Set<UUID> favoriteIds = userRepository.findFavoriteIds(userID);
+
+        return repository
+                .findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDesc(userID)
+                .stream()
+                .map(memory -> mapper.toDTOUserMemory(
+                        memory,
+                        userID,
+                        favoriteIds.contains(memory.getUuid())
+                ))
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
 
 }
