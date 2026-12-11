@@ -1,6 +1,7 @@
 package com.memoriumm.services;
 
 import com.memoriumm.dtos.MemoryResponseDTO;
+import com.memoriumm.dtos.UpdateMemoryDTO;
 import com.memoriumm.entities.Memory;
 import com.memoriumm.entities.User;
 import com.memoriumm.enums.PrivacyTypes;
@@ -121,6 +122,28 @@ public class MemoryService {
         );
     }
 
+    private void registerDeleteAfterCommit(String key) {
+
+        if (key == null || key.isBlank()) {
+            return;
+        }
+
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+
+                    @Override
+                    public void afterCommit() {
+
+                        try {
+                            s3Service.deletePicture(key);
+                        } catch (RuntimeException e) {
+                            log.error("Erro ao excluir imagem antiga: " + key, e);
+                        }
+                    }
+                }
+        );
+    }
+
     private boolean canViewMemory(Memory memory, UUID viewerID) {
 
         User author = memory.getUser();
@@ -186,13 +209,99 @@ public class MemoryService {
 
         requireOwner(viewerID);
 
-        return repository
-                .findAllByVisibilityAndUser_PrivacyOrderByCreatedAtDesc(
+        return repository.findForYouMemories(
+                        viewerID,
                         PrivacyTypes.PUBLIC,
                         PrivacyTypes.PUBLIC
                 )
                 .stream()
                 .map(mapper::toDTO)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<MemoryResponseDTO> getAllFollowingMemories(UUID viewerID) {
+
+        requireOwner(viewerID);
+
+        return repository
+                .findAllByVisibilityAndUser_Followers_UuidOrderByCreatedAtDesc(
+                        PrivacyTypes.PUBLIC,
+                        viewerID
+                )
+                .stream()
+                .map(mapper::toDTO)
+                .toList();
+    }
+
+    @Transactional
+    public MemoryResponseDTO updateMemory(
+            UUID userID,
+            UUID memoryID,
+            UpdateMemoryDTO dto
+    ) {
+
+        requireOwner(userID);
+
+        Memory memory = repository.findById(memoryID)
+                .orElseThrow(MemoryNotFoundException::new);
+
+        requireOwner(memory.getUser().getUuid());
+
+        if (dto.title() != null) {
+
+            if (dto.title().isBlank() || dto.title().length() > 100) {
+                throw new InvalidTitleException("Título inválido");
+            }
+
+            memory.setTitle(dto.title());
+        }
+
+        if (dto.description() != null) {
+
+            if (dto.description().isBlank()
+                    || dto.description().length() > 1000) {
+                throw new InvalidDescriptionException("Descrição inválida");
+            }
+
+            memory.setDescription(dto.description());
+        }
+
+        if (dto.visibility() != null) {
+            memory.setVisibility(dto.visibility());
+        }
+
+        if (dto.photo() != null) {
+
+            String oldMemoryPhoto = memory.getPhoto();
+
+            String newMemoryPhoto =
+                    s3Service.uploadMemoryPicture(dto.photo());
+
+            registerUploadRollback(newMemoryPhoto);
+
+            memory.setPhoto(newMemoryPhoto);
+
+            registerDeleteAfterCommit(oldMemoryPhoto);
+        }
+
+        Memory updatedMemory = repository.save(memory);
+
+        return mapper.toDTO(updatedMemory);
+    }
+
+    @Transactional
+    public void deleteMemory(UUID userID, UUID memoryID) {
+
+        requireOwner(userID);
+
+        Memory memory = repository.findById(memoryID)
+                .orElseThrow(MemoryNotFoundException::new);
+
+        requireOwner(memory.getUser().getUuid());
+
+        repository.delete(memory);
+
+        registerDeleteAfterCommit(memory.getPhoto());
     }
 }
