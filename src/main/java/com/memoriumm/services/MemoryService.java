@@ -19,10 +19,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.util.HashSet;
-import java.util.Optional;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 
 @Service
 @Slf4j
@@ -147,6 +144,8 @@ public class MemoryService {
     @Transactional(readOnly = true)
     public MemoryResponseDTO findMemoryByID(UUID id, UUID viewerID) {
 
+        requireOwner(viewerID);
+
         Memory memory = repository.findById(id)
                 .orElseThrow(MemoryNotFoundException::new);
 
@@ -163,6 +162,8 @@ public class MemoryService {
             UUID viewerID
     ) {
 
+        requireOwner(viewerID);
+
         if (!userRepository.existsById(id)) {
             throw new UserNotFoundException();
         }
@@ -177,5 +178,21 @@ public class MemoryService {
         }
 
         return memories;
+    }
+
+
+    @Transactional(readOnly = true)
+    public List<MemoryResponseDTO> getAllMemories(UUID viewerID) {
+
+        requireOwner(viewerID);
+
+        return repository
+                .findAllByVisibilityAndUser_PrivacyOrderByCreatedAtDesc(
+                        PrivacyTypes.PUBLIC,
+                        PrivacyTypes.PUBLIC
+                )
+                .stream()
+                .map(mapper::toDTO)
+                .toList();
     }
 }
