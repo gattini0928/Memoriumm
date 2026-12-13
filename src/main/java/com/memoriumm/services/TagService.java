@@ -9,14 +9,14 @@ import com.memoriumm.exception.TagAlreadyExistsException;
 import com.memoriumm.exception.TagNotFoundException;
 import com.memoriumm.exception.UserNotFoundException;
 import com.memoriumm.mappers.TagMapper;
-import com.memoriumm.repositories.MemoryRepository;
 import com.memoriumm.repositories.TagRepository;
 import com.memoriumm.repositories.UserRepository;
 import com.memoriumm.utils.RequireOwner;
-import jakarta.transaction.Transactional;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
+import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 
@@ -126,11 +126,67 @@ public class TagService {
         return mapper.toDTO(updatedTag);
     }
 
-    public Set<TagResponseDTO> getAllUsersTags(UUID userID) {}
+    @Transactional(readOnly = true)
+    public Set<TagResponseDTO> getAllUsersTags(UUID userID) {
 
-    public Set<TagResponseDTO> getAllCommunityTags() {}
+        RequireOwner.requireOwner(userID);
 
-    public Set<TagResponseDTO> getAllDefaultTags() {}
+        Set<Tag> tags = repository.findAllByCreatedBy_Uuid(userID);
 
-    public void deleteTag(UUID userID, int tagID) {}
+        Set<TagResponseDTO> tagsDTOS = new HashSet<>();
+
+        for (Tag tag : tags) {
+            tagsDTOS.add(mapper.toDTO(tag));
+        }
+
+        return tagsDTOS;
+    }
+
+    @Transactional(readOnly = true)
+    public Set<TagResponseDTO> getAllCommunityTags(UUID userID) {
+        RequireOwner.requireOwner(userID);
+
+        Set<Tag> tags = repository.findAllByVisibility(TagType.COMMUNITY);
+
+        Set<TagResponseDTO> tagsDTOS = new HashSet<>();
+
+        for (Tag tag : tags) {
+            tagsDTOS.add(mapper.toDTO(tag));
+        }
+
+        return tagsDTOS;
+    }
+
+    @Transactional(readOnly = true)
+    public Set<TagResponseDTO> getAllDefaultTags(UUID userID) {
+        RequireOwner.requireOwner(userID);
+
+        Set<Tag> tags = repository.findAllByVisibility(TagType.DEFAULT);
+
+        Set<TagResponseDTO> tagsDTOS = new HashSet<>();
+
+        for (Tag tag : tags) {
+            tagsDTOS.add(mapper.toDTO(tag));
+        }
+
+        return tagsDTOS;
+    }
+
+    @Transactional
+    public void deleteTag(UUID userID, int tagID) {
+        RequireOwner.requireOwner(userID);
+
+        Tag tag = repository.findById(tagID)
+                        .orElseThrow(TagNotFoundException::new);
+
+        if (tag.getVisibility() == TagType.DEFAULT) {
+            throw new AccessDeniedException(
+                    "Tags padrão não podem ser excluídas"
+            );
+        }
+
+        RequireOwner.requireOwner(tag.getCreatedBy().getUuid());
+
+        repository.delete(tag);
+    }
 }
