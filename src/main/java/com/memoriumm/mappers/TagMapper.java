@@ -11,7 +11,8 @@ public class TagMapper {
         return new TagResponseDTO(
                 tag.getId(),
                 tag.getName(),
-                tag.getIcon()
+                tag.getIcon(),
+                tag.getVisibility()
         );
     }
 }

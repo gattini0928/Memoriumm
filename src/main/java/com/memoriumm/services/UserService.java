@@ -11,6 +11,7 @@ import com.memoriumm.exception.*;
 import com.memoriumm.mappers.UserMapper;
 import com.memoriumm.repositories.FollowRequestRepository;
 import com.memoriumm.repositories.UserRepository;
+import com.memoriumm.utils.RequireOwner;
 import com.memoriumm.validators.EmailValidator;
 import com.memoriumm.validators.NameValidator;
 import com.memoriumm.validators.PasswordValidator;
@@ -126,23 +127,6 @@ public class UserService {
         return new LoginResponseDTO(accessToken, "Bearer");
     }
 
-    private void requireOwner(UUID userId) {
-
-        Authentication authentication =
-                SecurityContextHolder.getContext().getAuthentication();
-
-        if (!(authentication instanceof JwtAuthenticationToken jwtAuth)) {
-            throw new AccessDeniedException("Acesso não autorizado");
-        }
-
-        String authenticatedUserId = jwtAuth.getToken().getSubject();
-
-        if (!userId.toString().equals(authenticatedUserId)) {
-            throw new AccessDeniedException(
-                    "Você não tem permissão para modificar este perfil"
-            );
-        }
-    }
 
     public UserResponseDTO findUserById(UUID id) {
         User user = repository.findById(id)
@@ -154,7 +138,7 @@ public class UserService {
     @Transactional
     public void followUser(UUID followerId, UUID userId) {
 
-        requireOwner(followerId);
+        RequireOwner.requireOwner(followerId);
 
         if (followerId.equals(userId)) {
             throw new ResponseStatusException(
@@ -203,7 +187,7 @@ public class UserService {
     @Transactional
     public void unfollowUser(UUID followerId, UUID userId) {
 
-        requireOwner(followerId);
+        RequireOwner.requireOwner(followerId);
 
         User user = repository.findById(userId)
                 .orElseThrow(UserNotFoundException::new);
@@ -223,7 +207,7 @@ public class UserService {
     @Transactional(readOnly = true)
     public List<FollowRequestDTO> getAllFollowRequests(UUID userId) {
 
-        requireOwner(userId);
+        RequireOwner.requireOwner(userId);
 
         List<FollowRequestDTO> requests = new ArrayList<>();
 
@@ -243,7 +227,7 @@ public class UserService {
     @Transactional
     public void acceptFollowRequest(UUID userId, UUID requestId) {
 
-        requireOwner(userId);
+        RequireOwner.requireOwner(userId);
 
         FollowRequest request = followRequestRepository
                 .findById(requestId)
@@ -252,7 +236,7 @@ public class UserService {
         User recipient = request.getRecipient();
         User requester = request.getRequester();
 
-        requireOwner(recipient.getUuid());
+        RequireOwner.requireOwner(recipient.getUuid());
 
         recipient.getFollowers().add(requester);
         requester.getFollowing().add(recipient);
@@ -263,13 +247,13 @@ public class UserService {
     @Transactional
     public void rejectFollowRequest(UUID userId, UUID requestId) {
 
-        requireOwner(userId);
+        RequireOwner.requireOwner(userId);
 
         FollowRequest request = followRequestRepository
                 .findById(requestId)
                 .orElseThrow(FollowRequestNotFoundException::new);
 
-        requireOwner(request.getRecipient().getUuid());
+        RequireOwner.requireOwner(request.getRecipient().getUuid());
 
         followRequestRepository.delete(request);
     }
@@ -309,7 +293,7 @@ public class UserService {
             UpdateProfileDTO dto
     ) {
 
-        requireOwner(id);
+        RequireOwner.requireOwner(id);
         User user = repository.findById(id)
                 .orElseThrow(UserNotFoundException::new);
 
@@ -358,7 +342,7 @@ public class UserService {
             String newPassword
     ) {
 
-        requireOwner(id);
+        RequireOwner.requireOwner(id);
         User user = repository.findById(id)
                 .orElseThrow(UserNotFoundException::new);
 
@@ -375,7 +359,7 @@ public class UserService {
 
     public void updateProfilePicture(UUID id, MultipartFile photo) {
 
-        requireOwner(id);
+        RequireOwner.requireOwner(id);
 
         User user = repository.findById(id)
                 .orElseThrow(UserNotFoundException::new);

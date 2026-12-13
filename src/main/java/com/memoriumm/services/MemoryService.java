@@ -1,7 +1,6 @@
 package com.memoriumm.services;
 
 import com.memoriumm.dtos.MemoryResponseDTO;
-import com.memoriumm.dtos.TagResponseDTO;
 import com.memoriumm.dtos.UpdateMemoryDTO;
 import com.memoriumm.dtos.UserMemoryResponse;
 import com.memoriumm.entities.Memory;
@@ -14,11 +13,9 @@ import com.memoriumm.mappers.MemoryMapper;
 import com.memoriumm.repositories.MemoryRepository;
 import com.memoriumm.repositories.TagRepository;
 import com.memoriumm.repositories.UserRepository;
+import com.memoriumm.utils.RequireOwner;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -50,18 +47,6 @@ public class MemoryService {
         this.tagRepository = tagRepository;
         this.s3Service = s3Service;
         this.mapper = mapper;
-    }
-
-    private void requireOwner(UUID userID) {
-
-        Authentication authentication =
-                SecurityContextHolder.getContext().getAuthentication();
-
-        if (!(authentication instanceof JwtAuthenticationToken jwt)
-                || !userID.toString().equals(jwt.getToken().getSubject())) {
-
-            throw new AccessDeniedException("Acesso negado");
-        }
     }
 
     private Set<Tag> resolveTags(Set<Integer> tagIds, UUID userID) {
@@ -105,7 +90,7 @@ public class MemoryService {
             Set<Integer> tagIds
     ) {
 
-        requireOwner(userID);
+        RequireOwner.requireOwner(userID);
 
         User user = userRepository.findById(userID)
                 .orElseThrow(UserNotFoundException::new);
@@ -209,7 +194,7 @@ public class MemoryService {
     @Transactional(readOnly = true)
     public MemoryResponseDTO findMemoryByID(UUID id, UUID viewerID) {
 
-        requireOwner(viewerID);
+        RequireOwner.requireOwner(viewerID);
 
         Memory memory = repository.findById(id)
                 .orElseThrow(MemoryNotFoundException::new);
@@ -224,7 +209,7 @@ public class MemoryService {
     @Transactional(readOnly = true)
     public Set<UserMemoryResponse> getAllUserMemories(UUID userID) {
 
-        requireOwner(userID);
+        RequireOwner.requireOwner(userID);
 
         Set<UUID> favoriteIds = userRepository.findFavoriteIds(userID);
 
@@ -249,7 +234,7 @@ public class MemoryService {
             UUID viewerID
     ) {
 
-        requireOwner(viewerID);
+        RequireOwner.requireOwner(viewerID);
 
         if (!userRepository.existsById(id)) {
             throw new UserNotFoundException();
@@ -271,7 +256,7 @@ public class MemoryService {
     @Transactional(readOnly = true)
     public Set<MemoryResponseDTO> getAllMemories(UUID viewerID) {
 
-        requireOwner(viewerID);
+        RequireOwner.requireOwner(viewerID);
 
         return repository.findForYouMemories(
                         viewerID,
@@ -286,7 +271,7 @@ public class MemoryService {
     @Transactional(readOnly = true)
     public Set<MemoryResponseDTO> getAllFollowingMemories(UUID viewerID) {
 
-        requireOwner(viewerID);
+        RequireOwner.requireOwner(viewerID);
 
         return repository
                 .findAllByVisibilityAndUser_Followers_UuidOrderByCreatedAtDesc(
@@ -305,12 +290,12 @@ public class MemoryService {
             UpdateMemoryDTO dto
     ) {
 
-        requireOwner(userID);
+        RequireOwner.requireOwner(userID);
 
         Memory memory = repository.findById(memoryID)
                 .orElseThrow(MemoryNotFoundException::new);
 
-        requireOwner(memory.getUser().getUuid());
+        RequireOwner.requireOwner(memory.getUser().getUuid());
 
         if (dto.title() != null) {
 
@@ -364,12 +349,12 @@ public class MemoryService {
     @Transactional
     public void deleteMemory(UUID userID, UUID memoryID) {
 
-        requireOwner(userID);
+        RequireOwner.requireOwner(userID);
 
         Memory memory = repository.findById(memoryID)
                 .orElseThrow(MemoryNotFoundException::new);
 
-        requireOwner(memory.getUser().getUuid());
+        RequireOwner.requireOwner(memory.getUser().getUuid());
 
         repository.delete(memory);
 
@@ -379,7 +364,7 @@ public class MemoryService {
     @Transactional
     public MemoryResponseDTO likeMemory(UUID userID, UUID memoryID) {
 
-        requireOwner(userID);
+        RequireOwner.requireOwner(userID);
 
         Memory memory = repository.findById(memoryID)
                 .orElseThrow(MemoryNotFoundException::new);
@@ -401,7 +386,7 @@ public class MemoryService {
     @Transactional
     public MemoryResponseDTO unlikeMemory(UUID userID, UUID memoryID) {
 
-        requireOwner(userID);
+        RequireOwner.requireOwner(userID);
 
         Memory memory = repository.findById(memoryID)
                 .orElseThrow(MemoryNotFoundException::new);
@@ -423,7 +408,7 @@ public class MemoryService {
     @Transactional
     public MemoryResponseDTO autumnHypeMemory(UUID userID, UUID memoryID) {
 
-        requireOwner(userID);
+        RequireOwner.requireOwner(userID);
 
         Memory memory = repository.findById(memoryID)
                 .orElseThrow(MemoryNotFoundException::new);
@@ -445,7 +430,7 @@ public class MemoryService {
     @Transactional
     public MemoryResponseDTO undoAutumnHypeMemory(UUID userID, UUID memoryID) {
 
-        requireOwner(userID);
+        RequireOwner.requireOwner(userID);
 
         Memory memory = repository.findById(memoryID)
                 .orElseThrow(MemoryNotFoundException::new);
@@ -467,7 +452,7 @@ public class MemoryService {
     @Transactional
     public UserMemoryResponse favoriteMemory(UUID userID, UUID memoryID) {
 
-        requireOwner(userID);
+        RequireOwner.requireOwner(userID);
 
         Memory memory = repository.findById(memoryID)
                 .orElseThrow(MemoryNotFoundException::new);
@@ -489,7 +474,7 @@ public class MemoryService {
     @Transactional
     public UserMemoryResponse undoFavoriteMemory(UUID userID, UUID memoryID) {
 
-        requireOwner(userID);
+        RequireOwner.requireOwner(userID);
 
         Memory memory = repository.findById(memoryID)
                 .orElseThrow(MemoryNotFoundException::new);
@@ -509,7 +494,7 @@ public class MemoryService {
     @Transactional(readOnly = true)
     public Set<UserMemoryResponse> getAllUserFavoriteMemories(UUID userID) {
 
-        requireOwner(userID);
+        RequireOwner.requireOwner(userID);
 
         User user = userRepository.findById(userID)
                 .orElseThrow(UserNotFoundException::new);
@@ -524,12 +509,12 @@ public class MemoryService {
     @Transactional
     public UserMemoryResponse pinMemory(UUID userID, UUID memoryID) {
 
-        requireOwner(userID);
+        RequireOwner.requireOwner(userID);
 
         Memory memory = repository.findById(memoryID)
                 .orElseThrow(MemoryNotFoundException::new);
 
-        requireOwner(memory.getUser().getUuid());
+        RequireOwner.requireOwner(memory.getUser().getUuid());
 
         memory.setPinned(true);
 
@@ -544,12 +529,12 @@ public class MemoryService {
     @Transactional
     public UserMemoryResponse undoPinMemory(UUID userID, UUID memoryID) {
 
-        requireOwner(userID);
+        RequireOwner.requireOwner(userID);
 
         Memory memory = repository.findById(memoryID)
                 .orElseThrow(MemoryNotFoundException::new);
 
-        requireOwner(memory.getUser().getUuid());
+        RequireOwner.requireOwner(memory.getUser().getUuid());
 
         memory.setPinned(false);
 
@@ -564,7 +549,7 @@ public class MemoryService {
     @Transactional(readOnly = true)
     public Set<UserMemoryResponse> getAllUserPinnedMemories(UUID userID) {
 
-        requireOwner(userID);
+        RequireOwner.requireOwner(userID);
 
         Set<UUID> favoriteIds = userRepository.findFavoriteIds(userID);
 

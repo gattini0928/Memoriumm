@@ -25,7 +25,7 @@ public class Tag {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(nullable = false)
     private Integer id;
-    @Column(length = 10)
+    @Column(length = 50)
     private String icon;
     @ManyToOne
     @JoinColumn(name = "user_id")
