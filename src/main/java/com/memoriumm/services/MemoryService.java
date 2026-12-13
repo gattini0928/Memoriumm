@@ -13,6 +13,7 @@ import com.memoriumm.mappers.MemoryMapper;
 import com.memoriumm.repositories.MemoryRepository;
 import com.memoriumm.repositories.TagRepository;
 import com.memoriumm.repositories.UserRepository;
+import com.memoriumm.utils.MemoryAccess;
 import com.memoriumm.utils.RequireOwner;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.AccessDeniedException;
@@ -21,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
+import com.memoriumm.utils.MemoryAccess;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -171,26 +173,6 @@ public class MemoryService {
         );
     }
 
-    private boolean canViewMemory(Memory memory, UUID viewerID) {
-
-        User author = memory.getUser();
-
-        if (author.getUuid().equals(viewerID)) {
-            return true;
-        }
-
-        if (memory.getVisibility() != PrivacyTypes.PUBLIC) {
-            return false;
-        }
-
-        if (author.getPrivacy() == PrivacyTypes.PUBLIC) {
-            return true;
-        }
-
-        return author.getFollowers().stream()
-                .anyMatch(follower -> follower.getUuid().equals(viewerID));
-    }
-
     @Transactional(readOnly = true)
     public MemoryResponseDTO findMemoryByID(UUID id, UUID viewerID) {
 
@@ -199,7 +181,7 @@ public class MemoryService {
         Memory memory = repository.findById(id)
                 .orElseThrow(MemoryNotFoundException::new);
 
-        if (!canViewMemory(memory, viewerID)) {
+        if (!MemoryAccess.canViewMemory(memory, viewerID)) {
             throw new MemoryNotFoundException();
         }
 
@@ -245,7 +227,7 @@ public class MemoryService {
         for (Memory memory : repository
                 .findAllByUser_UuidOrderByCreatedAtDesc(id)) {
 
-            if (canViewMemory(memory, viewerID)) {
+            if (MemoryAccess.canViewMemory(memory, viewerID)) {
                 memories.add(mapper.toDTO(memory, viewerID));
             }
         }
@@ -369,7 +351,7 @@ public class MemoryService {
         Memory memory = repository.findById(memoryID)
                 .orElseThrow(MemoryNotFoundException::new);
 
-        if (!canViewMemory(memory, userID)) {
+        if (!MemoryAccess.canViewMemory(memory, userID)) {
             throw new MemoryNotFoundException();
         }
 
@@ -391,7 +373,7 @@ public class MemoryService {
         Memory memory = repository.findById(memoryID)
                 .orElseThrow(MemoryNotFoundException::new);
 
-        if (!canViewMemory(memory, userID)) {
+        if (!MemoryAccess.canViewMemory(memory, userID)) {
             throw new MemoryNotFoundException();
         }
 
@@ -413,7 +395,7 @@ public class MemoryService {
         Memory memory = repository.findById(memoryID)
                 .orElseThrow(MemoryNotFoundException::new);
 
-        if (!canViewMemory(memory, userID)) {
+        if (!MemoryAccess.canViewMemory(memory, userID)) {
             throw new MemoryNotFoundException();
         }
 
@@ -435,7 +417,7 @@ public class MemoryService {
         Memory memory = repository.findById(memoryID)
                 .orElseThrow(MemoryNotFoundException::new);
 
-        if (!canViewMemory(memory, userID)) {
+        if (!MemoryAccess.canViewMemory(memory, userID)) {
             throw new MemoryNotFoundException();
         }
 
@@ -457,7 +439,7 @@ public class MemoryService {
         Memory memory = repository.findById(memoryID)
                 .orElseThrow(MemoryNotFoundException::new);
 
-        if (!canViewMemory(memory, userID)) {
+        if (!MemoryAccess.canViewMemory(memory, userID)) {
             throw new MemoryNotFoundException();
         }
 
@@ -479,7 +461,7 @@ public class MemoryService {
         Memory memory = repository.findById(memoryID)
                 .orElseThrow(MemoryNotFoundException::new);
 
-        if (!canViewMemory(memory, userID)) {
+        if (!MemoryAccess.canViewMemory(memory, userID)) {
             throw new MemoryNotFoundException();
         }
 
@@ -500,7 +482,7 @@ public class MemoryService {
                 .orElseThrow(UserNotFoundException::new);
 
         return user.getFavorites().stream()
-                .filter(memory -> canViewMemory(memory, userID))
+                .filter(memory -> MemoryAccess.canViewMemory(memory, userID))
                 .sorted(Comparator.comparing(Memory::getCreatedAt).reversed())
                 .map(memory -> mapper.toDTOUserMemory(memory, userID, true))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
