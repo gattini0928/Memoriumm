@@ -72,18 +72,17 @@ public class UserController {
     }
 
     @PatchMapping("/me")
-    public ResponseEntity<Void> updateProfile(
+    public ResponseEntity<UserResponseDTO> updateProfile(
             @AuthenticationPrincipal Jwt jwt,
-            @Valid
-            @RequestBody UpdateProfileDTO userProfileDTO
+            @Valid @RequestBody UpdateProfileDTO updateProfileDTO
     ) {
         UUID id = UUID.fromString(
                 Objects.requireNonNull(jwt.getSubject())
         );
 
-        service.updateProfile(id, userProfileDTO);
+        UserResponseDTO user = service.updateProfile(id, updateProfileDTO);
 
-        return ResponseEntity.noContent().build();
+        return ResponseEntity.ok(user);
     }
 
     @PutMapping("/me/password")

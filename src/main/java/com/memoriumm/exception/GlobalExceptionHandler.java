@@ -153,11 +153,20 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(TagAlreadyExistsException.class)
-    public ResponseEntity<ErrorResponse> handleEmailExists(
+    public ResponseEntity<ErrorResponse> handleTagExists(
             TagAlreadyExistsException ex) {
 
         return ResponseEntity
                 .status(HttpStatus.CONFLICT)
+                .body(new ErrorResponse(ex.getMessage()));
+    }
+
+    @ExceptionHandler(TagNotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleTagNotFound(
+            TagNotFoundException ex) {
+
+        return ResponseEntity
+                .status(HttpStatus.NOT_FOUND)
                 .body(new ErrorResponse(ex.getMessage()));
     }
 

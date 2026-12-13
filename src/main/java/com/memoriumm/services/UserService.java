@@ -288,7 +288,7 @@ public class UserService {
         return userFollowingDTO;
     }
 
-    public void updateProfile(
+    public UserResponseDTO updateProfile(
             UUID id,
             UpdateProfileDTO dto
     ) {
@@ -333,7 +333,9 @@ public class UserService {
             user.setPrivacy(dto.privacy());
         }
 
-        repository.save(user);
+        User userUpdated = repository.save(user);
+
+        return mapper.toDTO(userUpdated);
     }
 
     public void updatePassword(

@@ -39,7 +39,8 @@ public class MemoryController {
                 dto.title(),
                 dto.photo(),
                 dto.description(),
-                dto.visibility()
+                dto.visibility(),
+                dto.tagIds()
         );
 
         return ResponseEntity.status(HttpStatus.CREATED)
