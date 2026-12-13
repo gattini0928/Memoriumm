@@ -1,9 +1,11 @@
 package com.memoriumm.services;
 
 import com.memoriumm.dtos.CommentResponseDTO;
+import com.memoriumm.dtos.UpdateCommentDTO;
 import com.memoriumm.entities.Comment;
 import com.memoriumm.entities.Memory;
 import com.memoriumm.entities.User;
+import com.memoriumm.exception.CommentNotFoundException;
 import com.memoriumm.exception.MemoryNotFoundException;
 import com.memoriumm.exception.UserNotFoundException;
 import com.memoriumm.mappers.CommentMapper;
@@ -12,9 +14,13 @@ import com.memoriumm.repositories.MemoryRepository;
 import com.memoriumm.repositories.UserRepository;
 import com.memoriumm.utils.MemoryAccess;
 import com.memoriumm.utils.RequireOwner;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -71,6 +77,86 @@ public class CommentService {
 
     }
 
+    @Transactional
+    public CommentResponseDTO updateComment(
+            UUID userID,
+            UUID commentID,
+            UpdateCommentDTO dto
+    ) {
+        RequireOwner.requireOwner(userID);
+
+        Comment comment = repository.findById(commentID)
+                .orElseThrow(CommentNotFoundException::new);
+
+        RequireOwner.requireOwner(comment.getUser().getUuid());
+
+        if (!MemoryAccess.canViewMemory(comment.getMemory(), userID)) {
+            throw new MemoryNotFoundException();
+        }
+
+        if (dto.text() == null || dto.text().isBlank()
+                || dto.text().length() > 500) {
+            throw new IllegalArgumentException(
+                    "O comentário deve conter entre 1 e 500 caracteres."
+            );
+        }
+
+        comment.setText(dto.text());
+
+        Comment updatedComment = repository.save(comment);
+
+        return mapper.toDTO(updatedComment);
+    }
 
 
+    @Transactional(readOnly = true)
+    public Set<CommentResponseDTO> getAllMemoryComments(
+            UUID userID,
+            UUID memoryID
+    ){
+        RequireOwner.requireOwner(userID);
+
+        Memory memory = memoryRepository.findById(memoryID)
+                .orElseThrow(MemoryNotFoundException::new);
+
+        if (!MemoryAccess.canViewMemory(memory, userID)) {
+            throw new MemoryNotFoundException();
+        }
+
+        Set<CommentResponseDTO> memoryComments = new HashSet<>();
+
+        for (Comment comment : memory.getComments()){
+            memoryComments.add(mapper.toDTO(comment));
+        }
+
+        return memoryComments;
+    }
+
+    @Transactional
+    public void deleteComment(
+            UUID userID,
+            UUID commentID
+    ) {
+        RequireOwner.requireOwner(userID);
+
+        Comment comment = repository.findById(commentID)
+                .orElseThrow(CommentNotFoundException::new);
+
+        Memory memory = comment.getMemory();
+
+        if (!MemoryAccess.canViewMemory(memory, userID)) {
+            throw new MemoryNotFoundException();
+        }
+
+        boolean isCommentOwner = comment.getUser().getUuid().equals(userID);
+        boolean isMemoryOwner = memory.getUser().getUuid().equals(userID);
+
+        if (!isCommentOwner && !isMemoryOwner) {
+            throw new AccessDeniedException(
+                    "Você não pode excluir este comentário."
+            );
+        }
+
+        repository.delete(comment);
+    }
 }
