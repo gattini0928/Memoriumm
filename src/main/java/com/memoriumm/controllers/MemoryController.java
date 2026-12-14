@@ -1,9 +1,9 @@
 package com.memoriumm.controllers;
 
-import com.memoriumm.dtos.CreateMemoryDTO;
-import com.memoriumm.dtos.MemoryResponseDTO;
+import com.memoriumm.dtos.*;
 import com.memoriumm.services.MemoryService;
 import jakarta.validation.Valid;
+import org.apache.coyote.Response;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -11,6 +11,9 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.LinkedList;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 @RestController
@@ -46,4 +49,251 @@ public class MemoryController {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(memoryResponseDTO);
     }
+
+    @GetMapping("/{memoryID}")
+    public ResponseEntity<MemoryResponseDTO> memory(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID memoryID
+    ) {
+        UUID viewerID = UUID.fromString(
+                Objects.requireNonNull(jwt.getSubject())
+        );
+
+        MemoryResponseDTO memoryResponseDTO =
+                service.findMemoryByID(memoryID, viewerID);
+
+        return ResponseEntity.ok(memoryResponseDTO);
+    }
+
+    @GetMapping("/me")
+    public ResponseEntity<Set<UserMemoryResponse>> userMemories(
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+        UUID userID = UUID.fromString(
+                Objects.requireNonNull(jwt.getSubject())
+        );
+
+        Set<UserMemoryResponse> memories =
+                service.getAllUserMemories(userID);
+
+        return ResponseEntity.ok(memories);
+    }
+
+    @GetMapping("/user/{userID}")
+    public ResponseEntity<Set<MemoryResponseDTO>> userProfileMemories(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID userID
+    ) {
+        UUID viewerID = UUID.fromString(
+                Objects.requireNonNull(jwt.getSubject())
+        );
+
+        Set<MemoryResponseDTO> memories =
+                service.getAllUserProfileMemories(userID, viewerID);
+
+        return ResponseEntity.ok(memories);
+    }
+
+    @GetMapping("/for-you")
+    public ResponseEntity<Set<MemoryResponseDTO>> allMemories(
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+        UUID viewerID = UUID.fromString(
+                Objects.requireNonNull(jwt.getSubject())
+        );
+
+        Set<MemoryResponseDTO> memories =
+                service.getAllMemories(viewerID);
+
+        return ResponseEntity.ok(memories);
+    }
+
+    @GetMapping("/following")
+    public ResponseEntity<Set<MemoryResponseDTO>> allFollowingMemories(
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+        UUID viewerID = UUID.fromString(
+                Objects.requireNonNull(jwt.getSubject())
+        );
+
+        Set<MemoryResponseDTO> memories =
+                service.getAllFollowingMemories(viewerID);
+
+        return ResponseEntity.ok(memories);
+    }
+
+    @GetMapping("/me/favorites")
+    public ResponseEntity<Set<UserMemoryResponse>> allUserFavoriteMemories(
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+        UUID viewerID = UUID.fromString(
+                Objects.requireNonNull(jwt.getSubject())
+        );
+
+        Set<UserMemoryResponse> memories =
+                service.getAllUserFavoriteMemories(viewerID);
+
+        return ResponseEntity.ok(memories);
+    }
+
+    @GetMapping("/me/pinned")
+    public ResponseEntity<Set<UserMemoryResponse>> allUserPinnedMemories(
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+        UUID viewerID = UUID.fromString(
+                Objects.requireNonNull(jwt.getSubject())
+        );
+
+        Set<UserMemoryResponse> memories =
+                service.getAllUserPinnedMemories(viewerID);
+
+        return ResponseEntity.ok(memories);
+    }
+
+    @PatchMapping(
+            value = "/me/{memoryID}",
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE
+    )
+    public ResponseEntity<UserMemoryResponse> updateMemory(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID memoryID,
+            @Valid @ModelAttribute UpdateMemoryDTO dto
+    ) {
+        UUID userID = UUID.fromString(
+                Objects.requireNonNull(jwt.getSubject())
+        );
+
+        UserMemoryResponse memoryResponse =
+                service.updateMemory(userID, memoryID, dto);
+
+        return ResponseEntity.ok(memoryResponse);
+    }
+
+    @DeleteMapping("/me/{memoryID}")
+    public ResponseEntity<Void> deleteMemory(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID memoryID
+    ){
+
+        UUID userID = UUID.fromString(
+                Objects.requireNonNull(jwt.getSubject())
+        );
+
+        service.deleteMemory(userID, memoryID);
+
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/like/{memoryID}")
+    public ResponseEntity<MemoryResponseDTO> likeMemory(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID memoryID
+    ){
+        UUID userID = UUID.fromString(
+                Objects.requireNonNull(jwt.getSubject())
+        );
+
+        MemoryResponseDTO memoryResponseDTO = service.likeMemory(userID, memoryID);
+
+        return ResponseEntity.ok(memoryResponseDTO);
+    }
+
+    @PostMapping("/unlike/{memoryID}")
+    public ResponseEntity<MemoryResponseDTO> unlikeMemory(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID memoryID
+    ){
+        UUID userID = UUID.fromString(
+                Objects.requireNonNull(jwt.getSubject())
+        );
+
+        MemoryResponseDTO memoryResponseDTO = service.unlikeMemory(userID, memoryID);
+
+        return ResponseEntity.ok(memoryResponseDTO);
+    }
+
+    @PostMapping("/autumn-hype/{memoryID}")
+    public ResponseEntity<MemoryResponseDTO> autumnHypeMemory(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID memoryID
+    ){
+        UUID userID = UUID.fromString(
+                Objects.requireNonNull(jwt.getSubject())
+        );
+
+        MemoryResponseDTO memoryResponseDTO = service.autumnHypeMemory(userID, memoryID);
+
+        return ResponseEntity.ok(memoryResponseDTO);
+    }
+
+    @PostMapping("/undo-hype/{memoryID}")
+    public ResponseEntity<MemoryResponseDTO> undoAutumnHypeMemory(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID memoryID
+    ){
+        UUID userID = UUID.fromString(
+                Objects.requireNonNull(jwt.getSubject())
+        );
+
+        MemoryResponseDTO memoryResponseDTO = service.undoAutumnHypeMemory(userID, memoryID);
+
+        return ResponseEntity.ok(memoryResponseDTO);
+    }
+
+    @PostMapping("/favorite/{memoryID}")
+    public ResponseEntity<UserMemoryResponse> favoriteMemory(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID memoryID
+    ){
+        UUID userID = UUID.fromString(
+                Objects.requireNonNull(jwt.getSubject())
+        );
+
+        UserMemoryResponse memoryResponseDTO = service.favoriteMemory(userID, memoryID);
+
+        return ResponseEntity.ok(memoryResponseDTO);
+    }
+
+    @PostMapping("/unfavorite/{memoryID}")
+    public ResponseEntity<UserMemoryResponse> unfavoriteMemory(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID memoryID
+    ){
+        UUID userID = UUID.fromString(
+                Objects.requireNonNull(jwt.getSubject())
+        );
+
+        UserMemoryResponse memoryResponseDTO = service.unfavoriteMemory(userID, memoryID);
+
+        return ResponseEntity.ok(memoryResponseDTO);
+    }
+
+    @PostMapping("/pin/{memoryID}")
+    public ResponseEntity<UserMemoryResponse> pinMemory(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID memoryID
+    ){
+        UUID userID = UUID.fromString(
+                Objects.requireNonNull(jwt.getSubject())
+        );
+
+        UserMemoryResponse memoryResponseDTO = service.pinMemory(userID, memoryID);
+
+        return ResponseEntity.ok(memoryResponseDTO);
+    }
+
+    @PostMapping("/unpin/{memoryID}")
+    public ResponseEntity<UserMemoryResponse> unPinMemory(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID memoryID
+    ){
+        UUID userID = UUID.fromString(
+                Objects.requireNonNull(jwt.getSubject())
+        );
+
+        UserMemoryResponse memoryResponseDTO = service.unpinMemory(userID, memoryID);
+
+        return ResponseEntity.ok(memoryResponseDTO);
+    }
+
 }

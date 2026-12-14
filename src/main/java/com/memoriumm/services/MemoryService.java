@@ -3,6 +3,7 @@ package com.memoriumm.services;
 import com.memoriumm.dtos.MemoryResponseDTO;
 import com.memoriumm.dtos.UpdateMemoryDTO;
 import com.memoriumm.dtos.UserMemoryResponse;
+import com.memoriumm.dtos.UserResponseDTO;
 import com.memoriumm.entities.Memory;
 import com.memoriumm.entities.Tag;
 import com.memoriumm.entities.User;
@@ -266,7 +267,7 @@ public class MemoryService {
     }
 
     @Transactional
-    public MemoryResponseDTO updateMemory(
+    public UserMemoryResponse updateMemory(
             UUID userID,
             UUID memoryID,
             UpdateMemoryDTO dto
@@ -325,7 +326,10 @@ public class MemoryService {
 
         Memory updatedMemory = repository.save(memory);
 
-        return mapper.toDTO(updatedMemory, userID);
+        boolean favorited = userRepository.findFavoriteIds(userID)
+                .contains(memoryID);
+
+        return mapper.toDTOUserMemory(updatedMemory, userID, favorited);
     }
 
     @Transactional
@@ -454,7 +458,7 @@ public class MemoryService {
     }
 
     @Transactional
-    public UserMemoryResponse undoFavoriteMemory(UUID userID, UUID memoryID) {
+    public UserMemoryResponse unfavoriteMemory(UUID userID, UUID memoryID) {
 
         RequireOwner.requireOwner(userID);
 
@@ -509,7 +513,7 @@ public class MemoryService {
     }
 
     @Transactional
-    public UserMemoryResponse undoPinMemory(UUID userID, UUID memoryID) {
+    public UserMemoryResponse unpinMemory(UUID userID, UUID memoryID) {
 
         RequireOwner.requireOwner(userID);
 
