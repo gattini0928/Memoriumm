@@ -22,12 +22,10 @@ import java.util.UUID;
 public class UserController {
 
     private final UserService service;
-    private final UserMapper mapper;
 
-    public UserController(UserService service, UserMapper mapper) {
+    public UserController(UserService service) {
 
         this.service = service;
-        this.mapper = mapper;
     }
 
     @PostMapping("/auth/signup")
