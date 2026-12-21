@@ -184,7 +184,7 @@ class CommentServiceTest {
         CommentResponseDTO response =
                 createCommentResponse(savedComment);
 
-        when(repository.save(any(Comment.class)))
+        when(repository.saveAndFlush(any(Comment.class)))
                 .thenReturn(savedComment);
 
         when(mapper.toDTO(savedComment))
@@ -207,7 +207,7 @@ class CommentServiceTest {
         ArgumentCaptor<Comment> captor =
                 ArgumentCaptor.forClass(Comment.class);
 
-        verify(repository).save(captor.capture());
+        verify(repository).saveAndFlush(captor.capture());
 
         Comment savedComment = captor.getValue();
 
@@ -235,7 +235,7 @@ class CommentServiceTest {
         ArgumentCaptor<Comment> captor =
                 ArgumentCaptor.forClass(Comment.class);
 
-        verify(repository).save(captor.capture());
+        verify(repository).saveAndFlush(captor.capture());
 
         assertThat(captor.getValue().getText())
                 .isEqualTo(text);
@@ -257,7 +257,7 @@ class CommentServiceTest {
         ArgumentCaptor<Comment> captor =
                 ArgumentCaptor.forClass(Comment.class);
 
-        verify(repository).save(captor.capture());
+        verify(repository).saveAndFlush(captor.capture());
 
         assertThat(captor.getValue().getText())
                 .hasSize(500)
@@ -280,7 +280,7 @@ class CommentServiceTest {
         ArgumentCaptor<Comment> captor =
                 ArgumentCaptor.forClass(Comment.class);
 
-        verify(repository).save(captor.capture());
+        verify(repository).saveAndFlush(captor.capture());
 
         assertThat(captor.getValue().getText())
                 .isEqualTo(text);
@@ -299,7 +299,7 @@ class CommentServiceTest {
 
         assertThat(result).isEqualTo(expected);
 
-        verify(repository).save(any(Comment.class));
+        verify(repository).saveAndFlush(any(Comment.class));
     }
 
     @Test
@@ -316,7 +316,7 @@ class CommentServiceTest {
 
         assertThat(result).isEqualTo(expected);
 
-        verify(repository).save(any(Comment.class));
+        verify(repository).saveAndFlush(any(Comment.class));
     }
 
     @Test
@@ -335,7 +335,7 @@ class CommentServiceTest {
 
         assertThat(result).isEqualTo(expected);
 
-        verify(repository).save(any(Comment.class));
+        verify(repository).saveAndFlush(any(Comment.class));
     }
 
     @ParameterizedTest
@@ -1318,9 +1318,4 @@ class CommentServiceTest {
                 userRepository
         );
     }
-
-
-
-
-
 }
