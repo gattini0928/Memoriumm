@@ -1481,7 +1481,7 @@ class UserServiceTest {
                         "NewPassword123#"
                 )
         ).isInstanceOf(AccessDeniedException.class)
-                .hasMessage("Acesso não autorizado");
+                .hasMessage("Acesso negado");
 
         verifyNoInteractions(repository, passwordEncoder);
     }

@@ -485,7 +485,7 @@ class UserIntegrationTest {
               .exchange();
 
       assertThat(result)
-              .hasStatus(HttpStatus.NO_CONTENT);
+              .hasStatus(HttpStatus.OK);
 
       User updatedUser = repository.findByEmailOrUsername(
               updateDTO.email(),

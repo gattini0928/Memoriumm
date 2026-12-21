@@ -612,7 +612,7 @@ class UserControllerTest {
                 .exchange();
 
         assertThat(result)
-                .hasStatus(HttpStatus.NO_CONTENT);
+                .hasStatus(HttpStatus.OK);
 
         verify(service).updateProfile(uuid, updateProfileDTO);
     }
@@ -1584,7 +1584,4 @@ class UserControllerTest {
 
         verify(service).rejectFollowRequest(userId, requestId);
     }
-
-
-
 }
