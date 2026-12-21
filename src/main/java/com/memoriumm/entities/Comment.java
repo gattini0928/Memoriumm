@@ -28,8 +28,14 @@ public class Comment {
     @NotBlank
     private String text;
 
-    @CreationTimestamp
     private LocalDateTime createdAt;
+
+    @PrePersist
+    private void initializeCreatedAt() {
+        if (createdAt == null) {
+            createdAt = LocalDateTime.now();
+        }
+    }
 
     @ManyToOne
     @JoinColumn(name = "memory_id", nullable = false)

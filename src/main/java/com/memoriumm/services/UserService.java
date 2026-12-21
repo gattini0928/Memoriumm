@@ -58,6 +58,7 @@ public class UserService {
         this.followRequestRepository = followRequestRepository;
     }
 
+    @Transactional
     public UserResponseDTO create(String name,
                                   String email,
                                   String username,

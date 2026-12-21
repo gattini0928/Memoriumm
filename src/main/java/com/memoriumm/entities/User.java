@@ -41,7 +41,16 @@ public class User {
     @Column(length = 300)
     private String bio;
     @CreationTimestamp
+
     private LocalDateTime createdAt;
+
+    @PrePersist
+    private void initializeCreatedAt() {
+        if (createdAt == null) {
+            createdAt = LocalDateTime.now();
+        }
+    }
+
     @Column(length = 30)
     @Enumerated(EnumType.STRING)
     private PrivacyTypes privacy;

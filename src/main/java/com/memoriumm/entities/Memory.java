@@ -41,8 +41,15 @@ public class Memory {
     @Enumerated(EnumType.STRING)
     private PrivacyTypes visibility;
     private boolean pinned;
-    @CreationTimestamp
+
     private LocalDateTime createdAt;
+
+    @PrePersist
+    private void initializeCreatedAt() {
+        if (createdAt == null) {
+            createdAt = LocalDateTime.now();
+        }
+    }
 
     @ManyToMany
     @JoinTable(

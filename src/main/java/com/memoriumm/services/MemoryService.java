@@ -3,7 +3,6 @@ package com.memoriumm.services;
 import com.memoriumm.dtos.MemoryResponseDTO;
 import com.memoriumm.dtos.UpdateMemoryDTO;
 import com.memoriumm.dtos.UserMemoryResponse;
-import com.memoriumm.dtos.UserResponseDTO;
 import com.memoriumm.entities.Memory;
 import com.memoriumm.entities.Tag;
 import com.memoriumm.entities.User;

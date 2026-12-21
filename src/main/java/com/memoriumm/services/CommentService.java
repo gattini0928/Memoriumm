@@ -70,7 +70,7 @@ public class CommentService {
         comment.setMemory(memory);
         comment.setText(text);
 
-        Comment newComment = repository.saveAndFlush(comment);
+        Comment newComment = repository.save(comment);
 
         return mapper.toDTO(newComment);
 

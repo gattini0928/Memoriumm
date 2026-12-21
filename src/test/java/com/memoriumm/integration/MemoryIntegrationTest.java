@@ -211,6 +211,10 @@ class MemoryIntegrationTest {
         assertThat(result).hasStatus(HttpStatus.CREATED);
 
         assertThat(result).bodyJson()
+                .extractingPath("$.createdAt")
+                .isNotNull();
+
+        assertThat(result).bodyJson()
                 .extractingPath("$.title")
                 .isEqualTo(TITLE);
 
@@ -1193,6 +1197,7 @@ class MemoryIntegrationTest {
                 .orElseThrow();
 
         assertThat(memory.getTitle()).isEqualTo(TITLE);
+
     }
 
     @Test

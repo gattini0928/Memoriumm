@@ -1126,6 +1126,4 @@ class CommentIntegrationTest {
         assertThat(memoryRepository.existsById(anotherMemoryID))
                 .isTrue();
     }
-
-
 }
