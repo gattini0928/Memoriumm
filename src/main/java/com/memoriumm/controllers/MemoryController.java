@@ -3,7 +3,6 @@ package com.memoriumm.controllers;
 import com.memoriumm.dtos.*;
 import com.memoriumm.services.MemoryService;
 import jakarta.validation.Valid;
-import org.apache.coyote.Response;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -11,7 +10,6 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.LinkedList;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -295,5 +293,4 @@ public class MemoryController {
 
         return ResponseEntity.ok(memoryResponseDTO);
     }
-
 }

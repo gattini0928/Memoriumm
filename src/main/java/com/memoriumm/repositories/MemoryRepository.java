@@ -7,7 +7,6 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 public interface MemoryRepository extends JpaRepository<Memory, UUID> {
@@ -17,7 +16,7 @@ public interface MemoryRepository extends JpaRepository<Memory, UUID> {
     List<Memory> findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDesc(UUID userID);
 
     @Query("""
-    SELECT DISTINCT m FROM Memory m
+    SELECT m FROM Memory m
     WHERE m.visibility = :visibility
     AND (
         m.user.privacy = :publicPrivacy
@@ -29,7 +28,6 @@ public interface MemoryRepository extends JpaRepository<Memory, UUID> {
     )
     ORDER BY random()
     """)
-
     List<Memory> findForYouMemories(
             @Param("viewerID") UUID viewerID,
             @Param("visibility") PrivacyTypes visibility,
