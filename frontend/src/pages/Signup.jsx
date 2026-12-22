@@ -12,6 +12,7 @@ import {
     CheckCircle,
     Circle
 } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 
 import logo from "../assets/memoriumm-desktop.svg";
 import "../styles/auth.css";
@@ -19,6 +20,8 @@ import "../styles/auth.css";
 const API_URL = import.meta.env.VITE_API_URL;
 
 function Signup() {
+
+    const navigate = useNavigate();
 
     const [password, setPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
@@ -28,7 +31,6 @@ function Signup() {
 
     const [errors, setErrors] = useState({});
     const [error, setError] = useState("");
-    const [success, setSuccess] = useState("");
     const [loading, setLoading] = useState(false);
 
     const rules = [
@@ -69,7 +71,6 @@ function Signup() {
 
         setErrors({});
         setError("");
-        setSuccess("");
 
         const validationErrors = {};
 
@@ -127,13 +128,12 @@ function Signup() {
                 return;
             }
 
-            setSuccess("Conta criada com sucesso!");
-
-            form.reset();
-            setPassword("");
-            setConfirmPassword("");
-            setShowPassword(false);
-            setShowConfirmPassword(false);
+            navigate("/", {
+                replace: true,
+                state: {
+                    success: "Conta criada com sucesso! Faça login para continuar."
+                }
+            });
 
         } catch {
             setError("Não foi possível conectar ao servidor.");
@@ -159,11 +159,6 @@ function Signup() {
                     </p>
                 )}
 
-                {success && (
-                    <p className="message success" role="status">
-                        {success}
-                    </p>
-                )}
 
                 <form onSubmit={handleSubmit}>
 

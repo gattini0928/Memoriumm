@@ -3,12 +3,44 @@ import heroDesktop from "../assets/hero-desktop.png";
 import heroMobile from "../assets/hero-mobile.png";
 import "../styles/welcome.css";
 import { UserPlus, LogIn } from "lucide-react";
-import { Link } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { CheckCircle, X } from "lucide-react";
 
 function Welcome() {
+    const location = useLocation();
+    const navigate = useNavigate();
+
+    const [success, setSuccess] = useState(
+        location.state?.success || ""
+    );
+
+    useEffect(() => {
+        if (location.state?.success) {
+            navigate(location.pathname, {
+                replace: true,
+                state: null
+            });
+        }
+    }, [location, navigate]);
     return (
         <main className="welcome">
             <img src={logo} className="logo" alt="Memoriumm" />
+            {success && (
+            <div className="success-message" role="status">
+                <CheckCircle size={20} />
+
+                <span>{success}</span>
+
+                <button
+                    type="button"
+                    onClick={() => setSuccess("")}
+                    aria-label="Fechar mensagem"
+                >
+                    <X size={18} />
+                </button>
+            </div>
+        )}
 
             <section className="hero">
                 <picture>
