@@ -1,0 +1,217 @@
+.auth-page {
+    min-height: 100svh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3.2rem;
+    padding: 2.4rem 1.6rem;
+}
+
+.auth-page .logo {
+    width: 240px;
+}
+
+.auth-card {
+    width: 100%;
+    max-width: 46rem;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 1.6rem;
+    padding: clamp(2rem, 5vw, 3.2rem);
+}
+
+.auth-card h1 {
+    font-size: 3.6rem;
+    font-weight: 500;
+    text-align: center;
+    margin-bottom: 2.4rem;
+}
+
+.auth-card form {
+    display: flex;
+    flex-direction: column;
+    gap: 1.6rem;
+}
+
+.auth-card .inputs-labels {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+
+.auth-card label {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    font-size: 1.3rem;
+    font-weight: 500;
+}
+
+.auth-card label svg {
+    color: var(--color-autumn);
+}
+
+.auth-card input,
+.auth-card select {
+    width: 100%;
+    min-height: 4.6rem;
+    padding: 1.2rem;
+    background: var(--color-background);
+    color: var(--color-text);
+    border: 1px solid var(--color-border);
+    border-radius: 0.8rem;
+    outline: none;
+    color-scheme: dark;
+    transition: border-color 0.2s ease;
+}
+
+.auth-card input::placeholder {
+    color: var(--color-text-muted);
+}
+
+.auth-card input:focus,
+.auth-card select:focus {
+    border-color: var(--color-brand-orange);
+}
+
+.password-wrapper {
+    position: relative;
+}
+
+.password-wrapper input {
+    padding-right: 4.8rem;
+}
+
+.password-toggle {
+    position: absolute;
+    right: 1.2rem;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    background: transparent;
+    border: none;
+    color: var(--color-text-muted);
+}
+
+.password-toggle:hover {
+    color: var(--color-autumn);
+}
+
+.auth-card .submit-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.8rem;
+    min-height: 4.8rem;
+    margin-top: 0.8rem;
+    background: var(--gradient-brand);
+    color: var(--color-background);
+    border: none;
+    border-radius: 0.8rem;
+    font-weight: 600;
+    transition: filter 0.3s ease;
+}
+
+.auth-card .submit-btn:hover:not(:disabled) {
+    filter: brightness(1.1);
+}
+
+.auth-card .submit-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.auth-card button:focus-visible,
+.auth-card a:focus-visible {
+    outline: 2px solid var(--color-golden);
+    outline-offset: 4px;
+}
+
+.auth-footer {
+    text-align: center;
+    font-size: 1.3rem;
+    color: var(--color-text-secondary);
+    margin-top: 2.4rem;
+}
+
+.auth-footer a {
+    color: var(--color-autumn);
+    font-weight: 600;
+}
+
+.auth-card .message {
+    padding: 1.2rem;
+    border-radius: 0.8rem;
+    font-size: 1.3rem;
+    margin-bottom: 1.6rem;
+}
+
+.auth-card .error {
+    background: rgba(182, 77, 50, 0.12);
+    color: #F09080;
+    border: 1px solid var(--color-maple-red);
+}
+
+.auth-card .success {
+    background: rgba(126, 170, 114, 0.12);
+    color: #A3CF92;
+    border: 1px solid #7EAA72;
+}
+
+.auth-card .field-error {
+    font-size: 1.2rem;
+    color: #F09080;
+}
+
+.password-rules {
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+    background: var(--color-background);
+    border: 1px solid var(--color-border);
+    border-radius: 0.8rem;
+    padding: 1.4rem;
+    margin-top: 0.6rem;
+}
+
+.rules-header {
+    display: flex;
+    justify-content: space-between;
+    font-size: 1.2rem;
+    font-weight: 500;
+    color: var(--color-autumn);
+}
+
+.rules-progress {
+    height: 0.5rem;
+    border-radius: 1rem;
+    background: var(--color-border);
+    overflow: hidden;
+    margin-bottom: 0.6rem;
+}
+
+.rules-progress-fill {
+    height: 100%;
+    background: #7EAA72;
+    border-radius: 1rem;
+    transition: width 0.3s ease;
+}
+
+.password-rules .rule {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    font-size: 1.2rem;
+    color: var(--color-text-muted);
+    transition: color 0.2s ease;
+}
+
+.password-rules .rule.valid {
+    color: #A3CF92;
+}
+
+.auth-card input[aria-invalid="true"],
+.auth-card select[aria-invalid="true"] {
+    border-color: #F09080;
+}

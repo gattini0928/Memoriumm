@@ -2,6 +2,8 @@ import logo from "../assets/memoriumm-desktop.svg";
 import heroDesktop from "../assets/hero-desktop.png";
 import heroMobile from "../assets/hero-mobile.png";
 import "../styles/welcome.css";
+import { UserPlus, LogIn } from "lucide-react";
+import { Link } from "react-router-dom";
 
 function Welcome() {
     return (
@@ -33,8 +35,15 @@ function Welcome() {
                     </div>
 
                     <div className="auth-btns">
-                        <a href="/signup" className="btn signup">Criar Conta</a>
-                        <a href="/login" className="btn login">Entrar</a>
+                        <Link to="/signup" className="btn signup">
+                            <UserPlus size={18} />
+                            Criar Conta
+                        </Link>
+
+                        <a href="/login" className="btn login">
+                            <LogIn size={18} />
+                            Entrar
+                        </a>
                     </div>
                 </div>
             </section>

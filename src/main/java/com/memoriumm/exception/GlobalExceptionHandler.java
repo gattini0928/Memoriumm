@@ -1,38 +1,62 @@
-
 package com.memoriumm.exception;
 
-import org.springframework.context.support.DefaultMessageSourceResolvable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
+
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    @ExceptionHandler(EmailAlreadyExistsException.class)
-    public ResponseEntity<ErrorResponse> handleEmailExists(
-            EmailAlreadyExistsException ex) {
+    private ResponseEntity<ErrorResponse> fieldError(
+            HttpStatus status,
+            String field,
+            String message
+    ) {
+        String safeMessage = Objects.requireNonNullElse(
+                message,
+                "Campo inválido"
+        );
 
         return ResponseEntity
-                .status(HttpStatus.CONFLICT)
-                .body(new ErrorResponse(ex.getMessage()));
+                .status(status)
+                .body(new ErrorResponse(
+                        safeMessage,
+                        Map.of(field, safeMessage)
+                ));
+    }
+
+    @ExceptionHandler(EmailAlreadyExistsException.class)
+    public ResponseEntity<ErrorResponse> handleEmailExists(
+            EmailAlreadyExistsException ex
+    ) {
+        return fieldError(
+                HttpStatus.CONFLICT,
+                "email",
+                ex.getMessage()
+        );
     }
 
     @ExceptionHandler(UsernameAlreadyExistsException.class)
     public ResponseEntity<ErrorResponse> handleUsernameExists(
-            UsernameAlreadyExistsException ex) {
-
-        return ResponseEntity
-                .status(HttpStatus.CONFLICT)
-                .body(new ErrorResponse(ex.getMessage()));
+            UsernameAlreadyExistsException ex
+    ) {
+        return fieldError(
+                HttpStatus.CONFLICT,
+                "username",
+                ex.getMessage()
+        );
     }
 
     @ExceptionHandler(UserNotFoundException.class)
     public ResponseEntity<ErrorResponse> handleUserNotFound(
-            UserNotFoundException ex) {
-
+            UserNotFoundException ex
+    ) {
         return ResponseEntity
                 .status(HttpStatus.NOT_FOUND)
                 .body(new ErrorResponse(ex.getMessage()));
@@ -40,8 +64,8 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(InvalidPasswordException.class)
     public ResponseEntity<ErrorResponse> handleInvalidPassword(
-            InvalidPasswordException ex) {
-
+            InvalidPasswordException ex
+    ) {
         return ResponseEntity
                 .status(HttpStatus.BAD_REQUEST)
                 .body(new ErrorResponse(ex.getMessage()));
@@ -49,87 +73,111 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(InvalidCreatePasswordException.class)
     public ResponseEntity<ErrorResponse> handleInvalidPasswordSignup(
-            InvalidCreatePasswordException ex) {
-
-        return ResponseEntity
-                .status(HttpStatus.BAD_REQUEST)
-                .body(new ErrorResponse(ex.getMessage()));
+            InvalidCreatePasswordException ex
+    ) {
+        return fieldError(
+                HttpStatus.BAD_REQUEST,
+                "password",
+                ex.getMessage()
+        );
     }
 
     @ExceptionHandler(InvalidEmailException.class)
     public ResponseEntity<ErrorResponse> handleInvalidEmail(
-            InvalidEmailException ex) {
-
-        return ResponseEntity
-                .status(HttpStatus.BAD_REQUEST)
-                .body(new ErrorResponse(ex.getMessage()));
+            InvalidEmailException ex
+    ) {
+        return fieldError(
+                HttpStatus.BAD_REQUEST,
+                "email",
+                ex.getMessage()
+        );
     }
 
     @ExceptionHandler(InvalidUsernameException.class)
     public ResponseEntity<ErrorResponse> handleInvalidUsername(
-            InvalidUsernameException ex) {
-
-        return ResponseEntity
-                .status(HttpStatus.BAD_REQUEST)
-                .body(new ErrorResponse(ex.getMessage()));
+            InvalidUsernameException ex
+    ) {
+        return fieldError(
+                HttpStatus.BAD_REQUEST,
+                "username",
+                ex.getMessage()
+        );
     }
 
     @ExceptionHandler(InvalidNameException.class)
     public ResponseEntity<ErrorResponse> handleInvalidName(
-            InvalidNameException ex) {
-
-        return ResponseEntity
-                .status(HttpStatus.BAD_REQUEST)
-                .body(new ErrorResponse(ex.getMessage()));
+            InvalidNameException ex
+    ) {
+        return fieldError(
+                HttpStatus.BAD_REQUEST,
+                "name",
+                ex.getMessage()
+        );
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ErrorResponse> handleValidation(
-            MethodArgumentNotValidException ex) {
+            MethodArgumentNotValidException ex
+    ) {
+        Map<String, String> errors = new LinkedHashMap<>();
 
-        String message = ex.getBindingResult()
+        ex.getBindingResult()
                 .getFieldErrors()
+                .forEach(error -> errors.putIfAbsent(
+                        error.getField(),
+                        Objects.requireNonNullElse(
+                                error.getDefaultMessage(),
+                                "Campo inválido"
+                        )
+                ));
+
+        String message = errors.values()
                 .stream()
                 .findFirst()
-                .map(DefaultMessageSourceResolvable::getDefaultMessage)
                 .orElse("Dados inválidos");
 
         return ResponseEntity
                 .status(HttpStatus.BAD_REQUEST)
-                .body(new ErrorResponse(message));
+                .body(new ErrorResponse(message, errors));
     }
 
     @ExceptionHandler(InvalidTitleException.class)
     public ResponseEntity<ErrorResponse> handleInvalidTitle(
-            InvalidTitleException ex) {
-
-        return ResponseEntity
-                .status(HttpStatus.BAD_REQUEST)
-                .body(new ErrorResponse(ex.getMessage()));
+            InvalidTitleException ex
+    ) {
+        return fieldError(
+                HttpStatus.BAD_REQUEST,
+                "title",
+                ex.getMessage()
+        );
     }
 
     @ExceptionHandler(InvalidDescriptionException.class)
     public ResponseEntity<ErrorResponse> handleInvalidDescription(
-            InvalidDescriptionException ex) {
-
-        return ResponseEntity
-                .status(HttpStatus.BAD_REQUEST)
-                .body(new ErrorResponse(ex.getMessage()));
+            InvalidDescriptionException ex
+    ) {
+        return fieldError(
+                HttpStatus.BAD_REQUEST,
+                "description",
+                ex.getMessage()
+        );
     }
 
     @ExceptionHandler(InvalidVisibilityException.class)
     public ResponseEntity<ErrorResponse> handleInvalidVisibility(
-            InvalidVisibilityException ex) {
-
-        return ResponseEntity
-                .status(HttpStatus.BAD_REQUEST)
-                .body(new ErrorResponse(ex.getMessage()));
+            InvalidVisibilityException ex
+    ) {
+        return fieldError(
+                HttpStatus.BAD_REQUEST,
+                "visibility",
+                ex.getMessage()
+        );
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ErrorResponse> handleIllegalArgument(
-            IllegalArgumentException ex) {
-
+            IllegalArgumentException ex
+    ) {
         return ResponseEntity
                 .status(HttpStatus.BAD_REQUEST)
                 .body(new ErrorResponse(ex.getMessage()));
@@ -137,8 +185,8 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(MemoryNotFoundException.class)
     public ResponseEntity<ErrorResponse> handleMemoryNotFound(
-            MemoryNotFoundException ex) {
-
+            MemoryNotFoundException ex
+    ) {
         return ResponseEntity
                 .status(HttpStatus.NOT_FOUND)
                 .body(new ErrorResponse(ex.getMessage()));
@@ -148,23 +196,26 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleFollowRequestNotFound(
             FollowRequestNotFoundException ex
     ) {
-        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+        return ResponseEntity
+                .status(HttpStatus.NOT_FOUND)
                 .body(new ErrorResponse(ex.getMessage()));
     }
 
     @ExceptionHandler(TagAlreadyExistsException.class)
     public ResponseEntity<ErrorResponse> handleTagExists(
-            TagAlreadyExistsException ex) {
-
-        return ResponseEntity
-                .status(HttpStatus.CONFLICT)
-                .body(new ErrorResponse(ex.getMessage()));
+            TagAlreadyExistsException ex
+    ) {
+        return fieldError(
+                HttpStatus.CONFLICT,
+                "name",
+                ex.getMessage()
+        );
     }
 
     @ExceptionHandler(TagNotFoundException.class)
     public ResponseEntity<ErrorResponse> handleTagNotFound(
-            TagNotFoundException ex) {
-
+            TagNotFoundException ex
+    ) {
         return ResponseEntity
                 .status(HttpStatus.NOT_FOUND)
                 .body(new ErrorResponse(ex.getMessage()));
@@ -172,11 +223,10 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(CommentNotFoundException.class)
     public ResponseEntity<ErrorResponse> handleCommentNotFound(
-            CommentNotFoundException ex) {
-
+            CommentNotFoundException ex
+    ) {
         return ResponseEntity
                 .status(HttpStatus.NOT_FOUND)
                 .body(new ErrorResponse(ex.getMessage()));
     }
-
 }
