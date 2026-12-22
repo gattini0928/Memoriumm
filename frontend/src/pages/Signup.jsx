@@ -128,7 +128,7 @@ function Signup() {
                 return;
             }
 
-            navigate("/", {
+            navigate("/login", {
                 replace: true,
                 state: {
                     success: "Conta criada com sucesso! Faça login para continuar."
