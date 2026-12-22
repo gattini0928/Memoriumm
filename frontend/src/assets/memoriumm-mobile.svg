@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 112" role="img" aria-labelledby="title">
+<title id="title">Memoriumm — folha de outono</title>
+<defs><linearGradient id="leaf" gradientUnits="userSpaceOnUse" x1="5" y1="50" x2="85" y2="50"><stop offset="0" stop-color="#D54C36"/><stop offset=".5" stop-color="#E88A42"/><stop offset="1" stop-color="#F0B956"/></linearGradient></defs>
+<g transform="translate(9 2)"><path d="M38 83 C27 84 18 82 12 78 Q20 72 29 70 C10 65 7 52 6 39 C18 39 27 45 35 51 C28 37 31 23 45 10 C60 23 63 37 55 51 C64 45 74 40 84 39 C84 53 80 65 62 70 Q71 72 79 78 C72 82 63 84 54 83" fill="none" stroke="url(#leaf)" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M45 39 C44 53 44 68 45 82 C46 90 48 95 53 98" fill="none" stroke="url(#leaf)" stroke-width="3.6" stroke-linecap="round"/></g>
+</svg>

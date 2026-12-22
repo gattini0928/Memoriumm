@@ -1,0 +1,174 @@
+.welcome {
+    min-height: 100svh;
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 2.4rem;
+    display: flex;
+    flex-direction: column;
+}
+
+.welcome .logo {
+    width: 220px;
+    margin: 0 auto 3.2rem;
+}
+
+.welcome .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3.2rem;
+    flex: 1;
+    align-items: center;
+}
+
+.welcome .hero-img {
+    width: 100%;
+    height: clamp(220px, 35vh, 340px);
+    object-fit: cover;
+    border-radius: 1.6rem;
+    border: 1px solid var(--color-border);
+}
+
+.welcome .texts-btns {
+    display: flex;
+    flex-direction: column;
+    gap: 3.2rem;
+}
+
+.welcome .texts {
+    display: flex;
+    flex-direction: column;
+    gap: 1.6rem;
+}
+
+.welcome .slogan {
+    color: var(--color-brand-orange);
+    font-size: 1.1rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.24rem;
+}
+
+.welcome .title {
+    font-family: var(--font-heading);
+    font-size: clamp(3.8rem, 9vw, 6.8rem);
+    font-weight: 500;
+    line-height: 1.05;
+    color: var(--color-text);
+}
+
+.welcome .description {
+    color: var(--color-text-secondary);
+    font-size: 1.5rem;
+    line-height: 1.8;
+    max-width: 48rem;
+}
+
+.welcome .auth-btns {
+    display: flex;
+    flex-direction: column;
+    gap: 1.2rem;
+}
+
+.welcome .btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 5rem;
+    padding: 1.2rem 2.4rem;
+    border-radius: 0.8rem;
+    font-size: 1.4rem;
+    font-weight: 600;
+    transition: filter 0.3s ease,
+                background-color 0.3s ease,
+                border-color 0.3s ease,
+                transform 0.3s ease;
+}
+
+.welcome .btn:hover {
+    transform: translateY(-2px);
+}
+
+.welcome .btn:active {
+    transform: translateY(0);
+}
+
+.welcome .signup {
+    background: var(--gradient-brand);
+    color: var(--color-background);
+    border: 1px solid transparent;
+}
+
+.welcome .signup:hover {
+    filter: brightness(1.12);
+}
+
+.welcome .login {
+    color: var(--color-autumn);
+    border: 1px solid var(--color-copper);
+}
+
+.welcome .login:hover {
+    background-color: var(--color-hover);
+    border-color: var(--color-autumn);
+}
+
+.welcome .signup:hover {
+    background: var(--color-brand-gold);
+}
+
+.welcome .btn:focus-visible {
+    outline: 2px solid var(--color-golden);
+    outline-offset: 4px;
+}
+
+@media (min-width: 768px) {
+    .welcome {
+        padding: 3.2rem 4.8rem;
+    }
+
+    .welcome .logo {
+        width: 260px;
+        margin: 0 0 4.8rem;
+    }
+
+    .welcome .hero {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 4rem;
+    }
+
+    .welcome .hero-img {
+        height: clamp(420px, 65vh, 680px);
+    }
+
+    .welcome .title {
+        font-size: clamp(4rem, 5vw, 7.2rem);
+    }
+
+    .welcome .auth-btns {
+        max-width: 360px;
+    }
+}
+
+@media (min-width: 1200px) {
+    .welcome {
+        padding: 4rem 6.4rem;
+    }
+
+    .welcome .hero {
+        gap: 8rem;
+    }
+
+    .welcome .description {
+        font-size: 1.7rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html {
+        scroll-behavior: auto;
+    }
+
+    .welcome .btn {
+        transition: none;
+    }
+}
