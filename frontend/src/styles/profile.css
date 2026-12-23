@@ -1,0 +1,282 @@
+.profile-page {
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 3.2rem 1.6rem 10rem;
+    background: radial-gradient(
+        ellipse at top,
+        var(--color-card),
+        var(--color-background) 65%
+    );
+}
+
+.profile-logo {
+    width: 20rem;
+    margin-bottom: 3.2rem;
+}
+
+/* Profile Card */
+
+.profile-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+    max-width: 58rem;
+    padding: 3.2rem 2rem;
+
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 2rem;
+    box-shadow: 0 12px 40px rgb(0 0 0 / 20%);
+
+    text-align: center;
+}
+
+/* Foto de perfil */
+
+.profile-card .img-wrapper {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+
+    width: 11rem;
+    height: 11rem;
+    margin-bottom: 2rem;
+
+    background-color: var(--color-card);
+    border: 2px solid var(--color-copper);
+    border-radius: 50%;
+
+    color: var(--color-autumn);
+    overflow: hidden;
+}
+
+.profile-card .img-wrapper img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* Nome e username */
+
+.profile-card h1 {
+    font-family: var(--font-heading);
+    font-size: 3.4rem;
+    font-weight: 600;
+    line-height: 1.15;
+    color: var(--color-text);
+    overflow-wrap: anywhere;
+}
+
+.profile-card .username {
+    margin-top: 0.6rem;
+    font-size: 1.4rem;
+    color: var(--color-text-muted);
+    overflow-wrap: anywhere;
+}
+
+/* Seguidores e seguindo */
+
+.follow-list {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+
+    width: 100%;
+    margin: 2.4rem 0;
+    padding: 1.6rem 0;
+
+    border-top: 1px solid var(--color-border);
+    border-bottom: 1px solid var(--color-border);
+}
+
+.follow-list span {
+    flex: 1;
+    padding: 0.4rem;
+    font-size: 1.4rem;
+    color: var(--color-text);
+}
+
+.follow-list span + span {
+    border-left: 1px solid var(--color-border);
+}
+
+/* Biografia */
+
+.profile-card .bio {
+    max-width: 100%;
+    margin-bottom: 2.4rem;
+
+    font-size: 1.5rem;
+    line-height: 1.7;
+    color: var(--color-text-secondary);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+/* Privacidade */
+
+.profile-card .privacy {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.8rem;
+
+    padding: 0.7rem 1.4rem;
+    border: 1px solid var(--color-border);
+    border-radius: 2rem;
+
+    background-color: var(--color-card);
+    color: var(--color-autumn);
+    font-size: 1.3rem;
+}
+
+/* Data de registro */
+
+.registered-date {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.8rem;
+
+    margin-top: 1.8rem;
+    font-size: 1.3rem;
+    color: var(--color-text-muted);
+}
+
+/* Desktop */
+
+@media (min-width: 768px) {
+
+    .profile-page {
+        padding-top: 4.8rem;
+    }
+
+    .profile-logo {
+        width: 25rem;
+        margin-bottom: 4rem;
+    }
+
+    .profile-card {
+        padding: 4rem;
+    }
+
+    .profile-card .img-wrapper {
+        width: 13rem;
+        height: 13rem;
+    }
+
+    .profile-card h1 {
+        font-size: 4.2rem;
+    }
+
+    .follow-list span {
+        font-size: 1.5rem;
+    }
+}
+
+.profile-form {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 1.8rem;
+    margin-top: 2.4rem;
+    text-align: left;
+}
+
+.profile-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+}
+
+.profile-field label {
+    font-size: 1.4rem;
+    color: var(--color-autumn);
+}
+
+.profile-field input,
+.profile-field textarea,
+.profile-field select {
+    width: 100%;
+    padding: 1.2rem;
+    background: var(--color-card);
+    border: 1px solid var(--color-border);
+    border-radius: 0.8rem;
+    color: var(--color-text);
+    font: inherit;
+    font-size: 1.4rem;
+    outline: none;
+}
+
+.profile-field textarea {
+    resize: vertical;
+}
+
+.profile-field input:focus,
+.profile-field textarea:focus,
+.profile-field select:focus {
+    border-color: var(--color-copper);
+}
+
+.profile-actions {
+    display: flex;
+    gap: 1rem;
+}
+
+.profile-edit,
+.profile-save,
+.profile-cancel {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.8rem;
+
+    padding: 1.2rem;
+    border: 1px solid var(--color-border);
+    border-radius: 0.8rem;
+    font: inherit;
+    font-size: 1.4rem;
+    cursor: pointer;
+}
+
+.profile-edit {
+    width: 100%;
+    margin-top: 2.4rem;
+    background: transparent;
+    color: var(--color-autumn);
+}
+
+.profile-save {
+    flex: 1;
+    background: var(--gradient-brand);
+    color: var(--color-background);
+    font-weight: 600;
+}
+
+.profile-cancel {
+    flex: 1;
+    background: var(--color-card);
+    color: var(--color-text-secondary);
+}
+
+.profile-edit:hover,
+.profile-cancel:hover {
+    background: var(--color-hover);
+}
+
+.profile-save:hover {
+    filter: brightness(1.08);
+}
+
+.profile-actions button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.profile-page .success-message {
+    width: 100%;
+    max-width: 58rem;
+}

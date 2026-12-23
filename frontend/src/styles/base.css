@@ -102,3 +102,31 @@ img {
             var(--color-background);
     }
 }
+
+.success-message {
+    display: flex;
+    align-items: center;
+    gap: 1.2rem;
+    padding: 1.6rem;
+    margin-bottom: 2.4rem;
+    background: rgba(126, 170, 114, 0.12);
+    border: 1px solid #7EAA72;
+    border-radius: 0.8rem;
+    color: #A3CF92;
+    font-size: 1.4rem;
+}
+
+.success-message span {
+    flex: 1;
+}
+
+.success-message svg {
+    flex-shrink: 0;
+}
+
+.success-message button {
+    display: flex;
+    background: transparent;
+    border: none;
+    color: inherit;
+}

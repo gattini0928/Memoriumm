@@ -10,10 +10,13 @@ import { Link, useNavigate } from "react-router-dom";
 
 import logo from "../assets/memoriumm-desktop.svg";
 import "../styles/auth.css";
+import { useAuth } from "../contexts/AuthContext";
 
 const API_URL = import.meta.env.VITE_API_URL;
 
 function Login() {
+
+    const { login } = useAuth();
 
     const navigate = useNavigate();
 
@@ -38,8 +41,7 @@ function Login() {
         setErrors({});
         setError("");
 
-        const form = event.currentTarget;
-        const formData = new FormData(form);
+        const formData = new FormData(event.currentTarget);
 
         const payload = {
             login: formData.get("login"),
@@ -85,16 +87,10 @@ function Login() {
                 return;
             }
 
-            sessionStorage.setItem(
-                "accessToken",
-                data.accessToken
-            );
+            login(data.accessToken);
 
-            navigate("/", {
-                replace: true,
-                state: {
-                    success: "Login realizado com sucesso!"
-                }
+            navigate("/profile", {
+                replace: true
             });
 
         } catch {
