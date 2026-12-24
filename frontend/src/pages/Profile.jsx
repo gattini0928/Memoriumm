@@ -14,7 +14,12 @@ import {
     Bookmark,
     Pin,
     Images,
-    Camera
+    Camera,
+    LockKeyhole,
+    Globe,
+    FileText,
+    Users,
+    UserRoundCheck
 } from "lucide-react";
 
 import logo from "../assets/memoriumm-desktop.svg";
@@ -25,7 +30,7 @@ const API_URL = import.meta.env.VITE_API_URL;
 function Profile() {
 
     const { user, token, updateUser, logout, refreshUser } = useAuth();
-    
+
     const [editing, setEditing] = useState(false);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
@@ -220,7 +225,6 @@ function Profile() {
         )}
 
             <section className="profile-card">
-
                 <div className="profile-picture-container">
 
                     <input
@@ -267,18 +271,38 @@ function Profile() {
                 </span>
 
                 <div className="follow-list">
-                    <span>{user.followersCount} seguidores</span>
-                    <span>{user.followingCount} seguindo</span>
-                </div>
 
+                <button type="button">
+                    <Users size={20} />
+                    <strong>{user.followersCount}</strong>
+                    <span>Seguidores</span>
+                </button>
+
+                <button type="button">
+                    <UserRoundCheck size={20} />
+                    <strong>{user.followingCount}</strong>
+                    <span>Seguindo</span>
+                </button>
+
+            </div>
+                
                 <p className="bio">
+                    <FileText size={18} />
                     {user.bio || "Nenhuma biografia ainda."}
                 </p>
 
                 <span className="privacy">
-                    {user.privacy === "PRIVATE"
-                        ? "Perfil privado"
-                        : "Perfil público"}
+                    {user.privacy === "PRIVATE" ? (
+                        <>
+                            <LockKeyhole size={15} />
+                            Perfil privado
+                        </>
+                    ) : (
+                        <>
+                            <Globe size={15} />
+                            Perfil público
+                        </>
+                    )}
                 </span>
 
                 {user.createdAt && (

@@ -16,8 +16,6 @@
     margin-bottom: 3.2rem;
 }
 
-/* Profile Card */
-
 .profile-card {
     display: flex;
     flex-direction: column;
@@ -33,8 +31,6 @@
 
     text-align: center;
 }
-
-/* Foto de perfil */
 
 .profile-card .img-wrapper {
     display: flex;
@@ -59,8 +55,6 @@
     object-fit: cover;
 }
 
-/* Nome e username */
-
 .profile-card h1 {
     font-family: var(--font-heading);
     font-size: 3.4rem;
@@ -77,34 +71,48 @@
     overflow-wrap: anywhere;
 }
 
-/* Seguidores e seguindo */
-
 .follow-list {
     display: flex;
-    justify-content: center;
     align-items: center;
-
     width: 100%;
     margin: 2.4rem 0;
     padding: 1.6rem 0;
-
     border-top: 1px solid var(--color-border);
     border-bottom: 1px solid var(--color-border);
 }
 
-.follow-list span {
+.follow-list button {
+    display: flex;
     flex: 1;
-    padding: 0.4rem;
-    font-size: 1.4rem;
-    color: var(--color-text);
-    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    padding: 0.8rem 0.4rem;
+    background: transparent;
+    border: none;
+    color: var(--color-text-secondary);
+    font-size: 1.3rem;
+    transition: color 0.2s ease;
 }
 
-.follow-list span + span {
+.follow-list button + button {
     border-left: 1px solid var(--color-border);
 }
 
-/* Biografia */
+.follow-list button strong {
+    color: var(--color-text);
+    font-weight: 600;
+}
+
+.follow-list button svg {
+    color: var(--color-autumn);
+    flex-shrink: 0;
+}
+
+.follow-list button:hover,
+.follow-list button:hover strong {
+    color: var(--color-brand-orange);
+}
 
 .profile-card .bio {
     max-width: 100%;
@@ -116,8 +124,6 @@
     overflow-wrap: anywhere;
     white-space: pre-wrap;
 }
-
-/* Privacidade */
 
 .profile-card .privacy {
     display: inline-flex;
@@ -134,8 +140,6 @@
     font-size: 1.3rem;
 }
 
-/* Data de registro */
-
 .registered-date {
     display: flex;
     align-items: center;
@@ -146,8 +150,6 @@
     font-size: 1.3rem;
     color: var(--color-text-muted);
 }
-
-/* Desktop */
 
 @media (min-width: 768px) {
 
@@ -485,5 +487,25 @@
         inset: auto 0 0;
         height: 3.2rem;
         opacity: 1;
+    }
+}
+
+.privacy {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.8rem;
+}
+
+.bio svg {
+    display: inline-block;
+    vertical-align: middle;
+    margin-right: 0.8rem;
+    color: var(--color-autumn);
+}
+
+@media (min-width: 1024px) {
+    .profile-logo {
+        display: none;
     }
 }

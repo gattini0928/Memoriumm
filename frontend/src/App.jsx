@@ -7,6 +7,7 @@ import Profile from "./pages/Profile";
 
 import { AuthProvider } from "./contexts/AuthProvider";
 import ProtectedRoute from "./components/ProtectedRoute";
+import AppLayout from "./components/AppLayout";
 
 function App() {
     return (
@@ -19,7 +20,15 @@ function App() {
                     <Route path="/login" element={<Login />} />
 
                     <Route element={<ProtectedRoute />}>
-                        <Route path="/profile" element={<Profile />} />
+                        <Route element={<AppLayout />}>
+
+                            <Route path="/profile" element={<Profile />} />
+                            <Route path="/feed" element={<h1>Feed</h1>} />
+                            <Route path="/gallery" element={<h1>Galeria</h1>} />
+                            <Route path="/notifications" element={<h1>Notificações</h1>} />
+                            <Route path="/settings" element={<h1>Configurações</h1>} />
+
+                        </Route>
                     </Route>
 
                 </Routes>
