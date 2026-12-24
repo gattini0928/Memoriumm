@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useAuth } from "../contexts/AuthContext";
+import FollowListModal from "../components/FollowListModal";
 
 import {
     UserRound,
@@ -41,6 +42,8 @@ function Profile() {
     const [memoriesError, setMemoriesError] = useState("");
 
     const [uploadingPicture, setUploadingPicture] = useState(false);
+
+    const [followModal, setFollowModal] = useState(null);
 
     useEffect(() => {
 
@@ -271,20 +274,24 @@ function Profile() {
                 </span>
 
                 <div className="follow-list">
+                    <button
+                        type="button"
+                        onClick={() => setFollowModal("followers")}
+                    >
+                        <Users size={20} />
+                        <strong>{user.followersCount}</strong>
+                        <span>Seguidores</span>
+                    </button>
 
-                <button type="button">
-                    <Users size={20} />
-                    <strong>{user.followersCount}</strong>
-                    <span>Seguidores</span>
-                </button>
-
-                <button type="button">
-                    <UserRoundCheck size={20} />
-                    <strong>{user.followingCount}</strong>
-                    <span>Seguindo</span>
-                </button>
-
-            </div>
+                    <button
+                        type="button"
+                        onClick={() => setFollowModal("following")}
+                    >
+                        <UserRoundCheck size={20} />
+                        <strong>{user.followingCount}</strong>
+                        <span>Seguindo</span>
+                    </button>
+                </div>
                 
                 <p className="bio">
                     <FileText size={18} />
@@ -546,6 +553,12 @@ function Profile() {
             )}
 
         </section>
+        {followModal && (
+            <FollowListModal
+                initialType={followModal}
+                onClose={() => setFollowModal(null)}
+            />
+        )}
         </main>
     );
 }

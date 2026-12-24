@@ -1,0 +1,149 @@
+.follow-modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.6rem;
+    background: rgb(0 0 0 / 70%);
+    backdrop-filter: blur(5px);
+}
+
+.follow-modal {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 48rem;
+    max-height: 80dvh;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 1.8rem;
+    overflow: hidden;
+    box-shadow: 0 1.6rem 6rem rgb(0 0 0 / 40%);
+}
+
+.follow-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 2rem;
+}
+
+.follow-modal-header h2 {
+    font-size: 2.8rem;
+    color: var(--color-text);
+}
+
+.follow-modal-header button {
+    display: flex;
+    background: transparent;
+    border: none;
+    color: var(--color-text-muted);
+}
+
+.follow-modal-header button:hover {
+    color: var(--color-autumn);
+}
+
+.follow-modal-tabs {
+    display: flex;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.follow-modal-tabs button {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    gap: 0.8rem;
+    padding: 1.6rem 0.8rem;
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--color-text-muted);
+    font-size: 1.3rem;
+    transition: color 0.2s ease,
+                background 0.2s ease;
+}
+
+.follow-modal-tabs button:hover {
+    background: var(--color-hover);
+}
+
+.follow-modal-tabs button.active {
+    color: var(--color-brand-orange);
+    border-bottom-color: var(--color-brand-orange);
+}
+
+.follow-modal-list {
+    min-height: 18rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.follow-user {
+    display: flex;
+    align-items: center;
+    gap: 1.4rem;
+    padding: 1.6rem 2rem;
+    border-bottom: 1px solid var(--color-border);
+    transition: background 0.2s ease;
+}
+
+.follow-user:last-child {
+    border-bottom: none;
+}
+
+.follow-user:hover {
+    background: var(--color-card);
+}
+
+.follow-user-avatar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 5rem;
+    height: 5rem;
+    border-radius: 50%;
+    background: var(--color-card);
+    border: 1px solid var(--color-copper);
+    color: var(--color-autumn);
+    overflow: hidden;
+}
+
+.follow-user-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.follow-user-info {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 0.4rem;
+    min-width: 0;
+}
+
+.follow-user-info strong {
+    font-size: 1.5rem;
+    color: var(--color-text);
+    overflow-wrap: anywhere;
+}
+
+.follow-user-info span {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 1.2rem;
+    color: var(--color-text-muted);
+}
+
+.follow-modal-empty {
+    padding: 4rem 2rem;
+    text-align: center;
+    font-size: 1.4rem;
+    color: var(--color-text-muted);
+}
