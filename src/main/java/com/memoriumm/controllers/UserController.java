@@ -115,7 +115,7 @@ public class UserController {
 
         return ResponseEntity.noContent().build();
     }
-
+    
     @PostMapping("/{id}/follow")
     public ResponseEntity<Void> follow(
             @AuthenticationPrincipal Jwt jwt,

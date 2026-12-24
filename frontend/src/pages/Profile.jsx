@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useAuth } from "../contexts/AuthContext";
 
 import {
@@ -7,7 +7,14 @@ import {
     Pencil,
     Save,
     CheckCircle,
-    X
+    X,
+    Heart,
+    MessageCircle,
+    Leaf,
+    Bookmark,
+    Pin,
+    Images,
+    Camera
 } from "lucide-react";
 
 import logo from "../assets/memoriumm-desktop.svg";
@@ -17,11 +24,121 @@ const API_URL = import.meta.env.VITE_API_URL;
 
 function Profile() {
 
-    const { user, token, updateUser } = useAuth();
+    const { user, token, updateUser, logout, refreshUser } = useAuth();
+    
     const [editing, setEditing] = useState(false);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
     const [success, setSuccess] = useState("");
+
+    const [memories, setMemories] = useState([]);
+    const [loadingMemories, setLoadingMemories] = useState(true);
+    const [memoriesError, setMemoriesError] = useState("");
+
+    const [uploadingPicture, setUploadingPicture] = useState(false);
+
+    useEffect(() => {
+
+    const controller = new AbortController();
+
+    async function userMemories() {
+            try {
+                const response = await fetch(`${API_URL}/memories/me`, {
+                    method: "GET",
+                    headers: {
+                        Authorization: `Bearer ${token}`
+                    },
+                    signal: controller.signal
+                });
+
+                if (controller.signal.aborted) return;
+
+                if (response.status === 401) {
+                    logout();
+                    return;
+                }
+
+                if (!response.ok) {
+                    throw new Error("Não foi possível carregar as memórias.");
+                }
+
+                const data = await response.json();
+
+                if (!controller.signal.aborted) {
+                    setMemories(data);
+                }
+
+            } catch {
+                if (!controller.signal.aborted) {
+                    setMemoriesError("Não foi possível carregar as memórias.");
+                }
+            } finally {
+                if (!controller.signal.aborted) {
+                    setLoadingMemories(false);
+                }
+            }
+        }
+
+        userMemories();
+
+        return () => controller.abort();
+
+    }, [token, logout]);
+
+        async function updateProfilePicture(event) {
+
+            const photo = event.target.files[0];
+
+            if (!photo) return;
+
+            event.target.value = "";
+
+            setError("");
+            setSuccess("");
+            setUploadingPicture(true);
+
+            const formData = new FormData();
+
+            formData.append("photo", photo);
+
+            try {
+                const response = await fetch(
+                    `${API_URL}/users/me/profile-picture`,
+                    {
+                        method: "PUT",
+                        headers: {
+                            Authorization: `Bearer ${token}`
+                        },
+                        body: formData
+                    }
+                );
+
+                if (response.status === 401) {
+                    logout();
+                    return;
+                }
+
+                if (!response.ok) {
+                    const data = await response.json().catch(() => ({}));
+
+                    setError(
+                        data.message ||
+                        "Não foi possível alterar a foto de perfil."
+                    );
+
+                    return;
+                }
+
+                refreshUser();
+
+                setSuccess("Foto de perfil atualizada com sucesso!");
+
+            } catch {
+                setError("Não foi possível conectar ao servidor.");
+            } finally {
+                setUploadingPicture(false);
+            }
+        }
 
     async function updateProfile(event) {
         event.preventDefault();
@@ -104,15 +221,43 @@ function Profile() {
 
             <section className="profile-card">
 
-                <div className="img-wrapper">
-                    {user.profilePicture ? (
-                        <img
-                            src={user.profilePicture}
-                            alt="Foto de perfil"
-                        />
-                    ) : (
-                        <UserRound size={64} />
+                <div className="profile-picture-container">
+
+                    <input
+                        type="file"
+                        id="profile-picture"
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={updateProfilePicture}
+                        disabled={uploadingPicture}
+                        hidden
+                    />
+
+                    <label
+                        htmlFor="profile-picture"
+                        className="img-wrapper"
+                        aria-label="Alterar foto de perfil"
+                    >
+                        {user.profilePicture ? (
+                            <img
+                                src={user.profilePicture}
+                                alt="Foto de perfil"
+                            />
+                        ) : (
+                            <UserRound size={64} />
+                        )}
+
+                        <span className="picture-overlay">
+                            <Camera size={26} />
+                        </span>
+
+                    </label>
+
+                    {uploadingPicture && (
+                        <span className="picture-loading">
+                            Enviando imagem...
+                        </span>
                     )}
+
                 </div>
 
                 <h1>{user.name}</h1>
@@ -146,8 +291,8 @@ function Profile() {
                         }
                     </span>
                 )}
-                
 
+             
 {error && (
     <p className="message error" role="alert">
         {error}
@@ -258,8 +403,125 @@ function Profile() {
     </button>
 
 )}
+</section>
+        <section className="profile-memories">
 
-            </section>
+            <div className="memories-heading">
+                <Images size={22} />
+                <h2>Minhas memórias</h2>
+                <span>{memories.length}</span>
+            </div>
+
+            {loadingMemories ? (
+                <p className="memories-empty">
+                    Carregando memórias...
+                </p>
+            ) : memoriesError ? (
+                <p className="message error" role="alert">
+                    {memoriesError}
+                </p>
+            ) : memories.length === 0 ? (
+                <div className="memories-empty">
+                    <Leaf size={40} />
+                    <h3>Nenhuma memória ainda</h3>
+                    <p>Toda história começa com uma lembrança.</p>
+                </div>
+            ) : (
+
+                memories.map(memory => (
+
+                    <article
+                        className="memory-card"
+                        key={memory.uuid}
+                    >
+
+                        {memory.pinned && (
+                            <div className="memory-pinned">
+                                <Pin size={14} />
+                                Memória fixada
+                            </div>
+                        )}
+
+                        <header className="memory-header">
+
+                            <div className="memory-avatar">
+                                {user.profilePicture ? (
+                                    <img
+                                        src={user.profilePicture}
+                                        alt="Foto de perfil"
+                                    />
+                                ) : (
+                                    <UserRound size={24} />
+                                )}
+                            </div>
+
+                            <div className="memory-author">
+                                <strong>{user.name}</strong>
+                                <span>@{user.username}</span>
+                            </div>
+
+                            <time className="memory-date">
+                                {new Date(memory.createdAt)
+                                    .toLocaleDateString("pt-BR")}
+                            </time>
+
+                        </header>
+
+                        <div className="memory-content">
+
+                            <h3>{memory.title}</h3>
+
+                            <p>{memory.description}</p>
+
+                            {memory.photo && (
+                                <img
+                                    className="memory-photo"
+                                    src={memory.photo}
+                                    alt={memory.title}
+                                    loading="lazy"
+                                />
+                            )}
+
+                            <div className="memory-tags">
+                                {memory.tags?.map(tag => (
+                                    <span key={tag.id}>
+                                        {tag.icon}{tag.name}
+                                    </span>
+                                ))}
+                            </div>
+
+                        </div>
+
+                        <footer className="memory-actions">
+
+                            <span className={memory.liked ? "active" : ""}>
+                                <Heart size={19} />
+                                {memory.likesCount}
+                            </span>
+
+                            <span className={memory.autumnHyped ? "active" : ""}>
+                                <Leaf size={19} />
+                                {memory.autumnHypesCount}
+                            </span>
+
+                            <span>
+                                <MessageCircle size={19} />
+                                {memory.commentsCount}
+                            </span>
+
+                            <span className={memory.favorited ? "active" : ""}>
+                                <Bookmark size={19} />
+                            </span>
+
+                        </footer>
+
+                    </article>
+
+                ))
+
+            )}
+
+        </section>
         </main>
     );
 }
