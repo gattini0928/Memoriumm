@@ -130,3 +130,31 @@ img {
     border: none;
     color: inherit;
 }
+
+.error-message {
+    display: flex;
+    align-items: center;
+    gap: 1.2rem;
+    padding: 1.6rem;
+    margin-bottom: 2.4rem;
+    background: rgba(213, 76, 54, 0.12);
+    border: 1px solid #D54C36;
+    border-radius: 0.8rem;
+    color: #F09585;
+    font-size: 1.4rem;
+}
+
+.error-message span {
+    flex: 1;
+}
+
+.error-message svg {
+    flex-shrink: 0;
+}
+
+.error-message button {
+    display: flex;
+    background: transparent;
+    border: none;
+    color: inherit;
+}

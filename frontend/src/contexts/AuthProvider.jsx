@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback  } from "react";
 import { AuthContext } from "./AuthContext";
+import { jwtDecode } from "jwt-decode";
 
 const API_URL = import.meta.env.VITE_API_URL;
 
@@ -24,15 +25,36 @@ export function AuthProvider({ children }) {
         setRevision(previous => previous + 1);
     }
 
-    function logout() {
+    const logout = useCallback(() => {
         sessionStorage.removeItem("accessToken");
-
         setToken(null);
         setUser(null);
         setError("");
         setLoading(false);
-    }
+    }, []);
 
+    useEffect(() => {
+        if (!token) return;
+
+        let remainingTime = 0;
+
+        try {
+            const { exp } = jwtDecode(token);
+
+            if (Number.isFinite(exp)) {
+                remainingTime = Math.max(0, exp * 1000 - Date.now());
+            }
+
+        } catch {
+            remainingTime = 0;
+        }
+
+        const timeout = setTimeout(logout, remainingTime);
+
+        return () => clearTimeout(timeout);
+
+    }, [token, logout]);
+    
     function refreshUser() {
         if (!token) return;
 
@@ -61,9 +83,7 @@ export function AuthProvider({ children }) {
                 if (controller.signal.aborted) return;
 
                 if (response.status === 401) {
-                    sessionStorage.removeItem("accessToken");
-                    setToken(null);
-                    setUser(null);
+                    logout();
                     return;
                 }
 
@@ -92,7 +112,7 @@ export function AuthProvider({ children }) {
 
         return () => controller.abort();
 
-    }, [token, revision]);
+    }, [token, revision, logout]);
 
     return (
         <AuthContext.Provider value={{

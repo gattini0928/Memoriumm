@@ -509,3 +509,8 @@
         display: none;
     }
 }
+
+.profile-page .error-message {
+    width: 100%;
+    max-width: 58rem;
+}

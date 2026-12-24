@@ -20,7 +20,8 @@ import {
     Globe,
     FileText,
     Users,
-    UserRoundCheck
+    UserRoundCheck,
+    CircleAlert
 } from "lucide-react";
 
 import logo from "../assets/memoriumm-desktop.svg";
@@ -174,6 +175,11 @@ function Profile() {
                 body: JSON.stringify(payload)
             });
 
+            if (response.status === 401) {
+                logout();
+                return;
+            }
+
             const data = await response.json().catch(() => ({}));
 
             if (!response.ok) {
@@ -195,7 +201,8 @@ function Profile() {
             setEditing(false);
             setSuccess("Perfil atualizado com sucesso!");
 
-        } catch {
+        } catch (error) {
+            console.error("Erro ao atualizar perfil:", error);
             setError("Não foi possível conectar ao servidor.");
         } finally {
             setSaving(false);
@@ -220,6 +227,22 @@ function Profile() {
                 <button
                     type="button"
                     onClick={() => setSuccess("")}
+                    aria-label="Fechar mensagem"
+                >
+                    <X size={18} />
+                </button>
+            </div>
+        )}
+
+        {error && (
+            <div className="error-message" role="alert">
+                <CircleAlert size={20} />
+
+                <span>{error}</span>
+
+                <button
+                    type="button"
+                    onClick={() => setError("")}
                     aria-label="Fechar mensagem"
                 >
                     <X size={18} />
@@ -322,14 +345,6 @@ function Profile() {
                         }
                     </span>
                 )}
-
-             
-{error && (
-    <p className="message error" role="alert">
-        {error}
-    </p>
-)}
-
 {editing ? (
 
     <form
