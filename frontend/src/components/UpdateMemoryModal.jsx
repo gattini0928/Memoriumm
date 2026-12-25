@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
-import { Save, ImagePlus } from "lucide-react";
+import { Save, ImagePlus, Plus } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 
 import MemoryDialog from "./MemoryDialog";
+import CreateTagModal from "./CreateTagModal";
+import "../styles/createMemoryModal.css";
 
 const API_URL = import.meta.env.VITE_API_URL;
 
@@ -24,6 +26,8 @@ function UpdateMemoryModal({ memory, onUpdated, onClose }) {
 
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
+
+    const [createTagModal, setCreateTagModal] = useState(false);
 
     useEffect(() => {
 
@@ -118,6 +122,22 @@ function UpdateMemoryModal({ memory, onUpdated, onClose }) {
         );
     }
 
+    function handleTagCreated(tag) {
+
+        setTags(previous => [
+            ...previous.filter(item => item.id !== tag.id),
+            tag
+        ]);
+
+        setSelectedTagIds(previous =>
+            previous.includes(tag.id)
+                ? previous
+                : [...previous, tag.id]
+        );
+
+        setCreateTagModal(false);
+    }
+
     async function handleSubmit(event) {
 
         event.preventDefault();
@@ -185,10 +205,12 @@ function UpdateMemoryModal({ memory, onUpdated, onClose }) {
     }
 
     return (
+        <>
         <MemoryDialog
             title="Editar memória"
             onClose={onClose}
             busy={saving}
+            closeOnBackdrop={false}
         >
 
             {error && (
@@ -212,6 +234,11 @@ function UpdateMemoryModal({ memory, onUpdated, onClose }) {
                     defaultValue={memory.title}
                     maxLength={100}
                     required
+                    onKeyDown={event => {
+                        if (event.key === "Enter") {
+                            event.preventDefault();
+                        }
+                    }}
                 />
 
                 <label className="memory-edit-image">
@@ -294,6 +321,16 @@ function UpdateMemoryModal({ memory, onUpdated, onClose }) {
 
                 </div>
 
+                <button
+                    type="button"
+                    className="creation-add-tag"
+                    disabled={tagsLoading || saving || !!tagsError}
+                    onClick={() => setCreateTagModal(true)}
+                >
+                    <Plus size={18} />
+                    Criar tag personalizada
+                </button>
+
                 <div className="memory-dialog-actions">
 
                     <button
@@ -317,7 +354,16 @@ function UpdateMemoryModal({ memory, onUpdated, onClose }) {
 
             </form>
 
-        </MemoryDialog>
+                </MemoryDialog>
+
+        {createTagModal && (
+            <CreateTagModal
+                onClose={() => setCreateTagModal(false)}
+                onTagCreated={handleTagCreated}
+            />
+        )}
+
+        </>
     );
 }
 

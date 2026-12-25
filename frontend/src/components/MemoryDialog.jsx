@@ -3,7 +3,13 @@ import { X } from "lucide-react";
 
 import "../styles/memoryManagementModal.css";
 
-function MemoryDialog({ title, children, onClose, busy }) {
+function MemoryDialog({
+    title,
+    children,
+    onClose,
+    busy,
+    closeOnBackdrop = true
+})  {
 
     const dialogRef = useRef(null);
     const titleID = useId();
@@ -26,7 +32,11 @@ function MemoryDialog({ title, children, onClose, busy }) {
                 if (!busy) onClose();
             }}
             onClick={event => {
-                if (!busy && event.target === event.currentTarget) {
+                if (
+                    closeOnBackdrop &&
+                    !busy &&
+                    event.target === event.currentTarget
+                ) {
                     onClose();
                 }
             }}
