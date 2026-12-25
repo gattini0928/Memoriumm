@@ -220,6 +220,28 @@ function Profile() {
         setSuccess("Memória eternizada com sucesso!");
     }
 
+    function handleMemoryUpdated(updatedMemory) {
+        setMemories(previous =>
+            previous.map(memory =>
+                memory.uuid === updatedMemory.uuid
+                    ? updatedMemory
+                    : memory
+            )
+        );
+    }
+
+    function handleMemoryDeleted(memoryID) {
+
+        setMemories(previous =>
+            previous.filter(memory => memory.uuid !== memoryID)
+        );
+    }
+
+    const orderedMemories = [...memories].sort((a, b) =>
+        Number(b.pinned) - Number(a.pinned) ||
+        new Date(b.createdAt) - new Date(a.createdAt)
+    );
+
     return (
         <main className="profile-page">
 
@@ -493,13 +515,17 @@ function Profile() {
                     <p>Toda história começa com uma lembrança.</p>
                 </div>
             ) : (
+    
+                orderedMemories.map(memory => (
 
-                memories.map(memory => (
                     <MemoryCard
                         key={memory.uuid}
                         memory={memory}
                         author={user}
+                        onUpdated={handleMemoryUpdated}
+                        onDeleted={handleMemoryDeleted}
                     />
+
                 ))
             )}
 

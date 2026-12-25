@@ -35,7 +35,6 @@ function UserProfile() {
 
 function VisitedProfile({ userID }) {
 
-
     const { token, logout } = useAuth();
 
     const [profile, setProfile] = useState(null);
@@ -141,6 +140,11 @@ function VisitedProfile({ userID }) {
         );
     }
 
+    const orderedMemories = [...memories].sort((a, b) =>
+        Number(b.pinned) - Number(a.pinned) ||
+        new Date(b.createdAt) - new Date(a.createdAt)
+    );
+
     return (
         <main className="profile-page">
 
@@ -243,7 +247,7 @@ function VisitedProfile({ userID }) {
                     </div>
 
                 ) : (
-                    memories.map(memory => (
+                    orderedMemories.map(memory => (
                         <MemoryCard
                             key={memory.uuid}
                             memory={memory}

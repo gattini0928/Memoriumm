@@ -1,0 +1,202 @@
+.memory-management-dialog {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    padding: 0;
+
+    width: calc(100% - 3.2rem);
+    max-width: 54rem;
+    max-height: 85dvh;
+
+    overflow-y: auto;
+
+    background: var(--color-surface);
+    color: var(--color-text);
+
+    border: 1px solid var(--color-border);
+    border-radius: 1.6rem;
+}
+
+.memory-management-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.7);
+    backdrop-filter: blur(4px);
+}
+
+.memory-dialog-container {
+    padding: 2.4rem;
+}
+
+.memory-dialog-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    gap: 1rem;
+    padding-bottom: 1.6rem;
+    margin-bottom: 2rem;
+
+    border-bottom: 1px solid var(--color-border);
+}
+
+.memory-dialog-header h2 {
+    font-size: 2.8rem;
+}
+
+.memory-dialog-header button {
+    background: transparent;
+    border: none;
+    color: var(--color-text-muted);
+}
+
+.memory-edit-form {
+    display: flex;
+    flex-direction: column;
+    gap: 1.2rem;
+}
+
+.memory-edit-form label,
+.memory-edit-form > span {
+    font-size: 1.4rem;
+    color: var(--color-autumn);
+}
+
+.memory-edit-form input:not([type="file"]),
+.memory-edit-form textarea,
+.memory-edit-form select {
+    width: 100%;
+    padding: 1.2rem;
+
+    background: var(--color-background);
+    color: var(--color-text);
+
+    border: 1px solid var(--color-border);
+    border-radius: 0.8rem;
+
+    font-family: inherit;
+    font-size: 1.4rem;
+}
+
+.memory-edit-form textarea {
+    resize: vertical;
+}
+
+.memory-edit-image {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+
+    gap: 1rem;
+    padding: 1.2rem;
+    border: 1px dashed var(--color-border);
+    border-radius: 1rem;
+    cursor: pointer;
+}
+
+.memory-edit-image img {
+    width: 100%;
+    max-height: 25rem;
+    object-fit: contain;
+    border-radius: 0.8rem;
+}
+
+.memory-edit-image span {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+}
+
+.memory-edit-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.8rem;
+}
+
+.memory-edit-tags button {
+    padding: 0.7rem 1rem;
+    background: var(--color-card);
+    border: 1px solid var(--color-border);
+    border-radius: 0.6rem;
+    color: var(--color-text-secondary);
+    font-size: 1.2rem;
+}
+
+.memory-edit-tags button.selected {
+    color: var(--color-brand-orange);
+    border-color: var(--color-brand-orange);
+    background: var(--color-hover);
+}
+
+.memory-dialog-actions {
+    display: flex;
+    gap: 1rem;
+    margin-top: 2rem;
+}
+
+.memory-dialog-actions button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    flex: 1;
+    padding: 1.2rem 0.8rem;
+
+    border: 1px solid var(--color-border);
+    border-radius: 0.8rem;
+    background: var(--color-card);
+    color: var(--color-text);
+
+    font-family: inherit;
+    font-size: 1.3rem;
+}
+
+.memory-dialog-actions .memory-dialog-save {
+    background: var(--color-brand-orange);
+    border-color: var(--color-brand-orange);
+    color: var(--color-background);
+}
+
+.memory-dialog-actions .memory-dialog-delete {
+    background: var(--color-maple-red);
+    border-color: var(--color-maple-red);
+    color: white;
+}
+
+.memory-delete-content {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.6rem;
+    text-align: center;
+}
+
+.memory-delete-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 6.4rem;
+    height: 6.4rem;
+    border-radius: 50%;
+    background: var(--color-card);
+    color: var(--color-brand-red);
+}
+
+.memory-delete-content strong {
+    font-size: 1.6rem;
+}
+
+.memory-delete-content p {
+    font-size: 1.4rem;
+    line-height: 1.7;
+    color: var(--color-text-secondary);
+}
+
+.memory-management-dialog button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+@media (max-width: 480px) {
+    .memory-dialog-container {
+        padding: 1.6rem;
+    }
+}

@@ -1,0 +1,84 @@
+.lazy-image-wrapper {
+    position: relative;
+    width: 100%;
+    margin-top: 1.6rem;
+    border-radius: 1.2rem;
+    overflow: hidden;
+}
+
+.lazy-image-wrapper.loading {
+    aspect-ratio: 16 / 10;
+    background: var(--color-card);
+}
+
+.image-skeleton {
+    position: absolute;
+    inset: 0;
+
+    background: linear-gradient(
+        90deg,
+        var(--color-card) 25%,
+        var(--color-hover) 50%,
+        var(--color-card) 75%
+    );
+
+    background-size: 200% 100%;
+
+    animation: image-shimmer 1.6s linear infinite;
+}
+
+@keyframes image-shimmer {
+    from {
+        background-position: 200% 0;
+    }
+
+    to {
+        background-position: -200% 0;
+    }
+}
+
+.lazy-image {
+    display: block;
+    width: 100%;
+    opacity: 0;
+    transition: opacity 0.4s ease;
+}
+
+.lazy-image-wrapper.loading .lazy-image {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+    object-fit: contain;
+}
+
+.lazy-image-wrapper.loaded .lazy-image {
+    opacity: 1;
+}
+
+.lazy-image-wrapper .memory-photo {
+    margin-top: 0;
+}
+
+.image-load-error {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1.2rem;
+
+    min-height: 18rem;
+
+    background: var(--color-card);
+    color: var(--color-text-muted);
+    font-size: 1.3rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .image-skeleton {
+        animation: none;
+    }
+
+    .lazy-image {
+        transition: none;
+    }
+}
