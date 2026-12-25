@@ -306,7 +306,11 @@
 
 .memories-heading span {
     color: var(--color-text-muted);
-    font-size: 1.4rem;
+    font-size: 1.2rem;
+    border-radius: 0.4rem;
+    border: 1px solid var(--color-border);
+    padding: 1rem 1.8rem;
+    font-weight: bold;
 }
 
 .memories-empty {
@@ -513,4 +517,32 @@
 .profile-page .error-message {
     width: 100%;
     max-width: 58rem;
+}
+
+.create-memory-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1.2rem;
+    width: 100%;
+    max-width: 58rem;
+    margin-top: 2.4rem;
+    padding: 1.6rem;
+    background: var(--gradient-brand);
+    color: var(--color-background);
+    border: none;
+    border-radius: 1.2rem;
+    font-size: 1.6rem;
+    font-weight: 600;
+    transition: filter 0.2s ease,
+                transform 0.2s ease;
+}
+
+.create-memory-button:hover {
+    filter: brightness(1.1);
+    transform: translateY(-2px);
+}
+
+.create-memory-button:active {
+    transform: translateY(0);
 }

@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useAuth } from "../contexts/AuthContext";
 import FollowListModal from "../components/FollowListModal";
+import CreateMemoryModal from "../components/CreateMemoryModal";
 
 import {
     UserRound,
@@ -45,6 +46,8 @@ function Profile() {
     const [uploadingPicture, setUploadingPicture] = useState(false);
 
     const [followModal, setFollowModal] = useState(null);
+
+    const [createMemoryModal, setCreateMemoryModal] = useState(false);
 
     useEffect(() => {
 
@@ -207,6 +210,17 @@ function Profile() {
         } finally {
             setSaving(false);
         }
+    }
+
+    function handleMemoryCreated(memory) {
+
+        setMemories(previous => [
+            { ...memory, favorited: false },
+            ...previous.filter(item => item.uuid !== memory.uuid)
+        ]);
+
+        setCreateMemoryModal(false);
+        setSuccess("Memória eternizada com sucesso!");
     }
 
     return (
@@ -450,12 +464,21 @@ function Profile() {
 
 )}
 </section>
+    <button
+        type="button"
+        className="create-memory-button"
+        disabled={loadingMemories}
+        onClick={() => setCreateMemoryModal(true)}
+    >
+        <Leaf size={22} />
+        Eternize um momento
+    </button>
         <section className="profile-memories">
 
             <div className="memories-heading">
                 <Images size={22} />
                 <h2>Minhas memórias</h2>
-                <span>{memories.length}</span>
+                <span className="memories-length">{memories.length}</span>
             </div>
 
             {loadingMemories ? (
@@ -574,6 +597,14 @@ function Profile() {
                 onClose={() => setFollowModal(null)}
             />
         )}
+        
+        {createMemoryModal && (
+            <CreateMemoryModal
+                onClose={() => setCreateMemoryModal(false)}
+                onMemoryCreated={handleMemoryCreated}
+            />
+        )}
+
         </main>
     );
 }
