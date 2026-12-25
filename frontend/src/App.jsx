@@ -4,6 +4,7 @@ import Welcome from "./pages/Welcome";
 import Signup from "./pages/Signup";
 import Login from "./pages/Login";
 import Profile from "./pages/Profile";
+import UserProfile from "./pages/UserProfile";
 
 import { AuthProvider } from "./contexts/AuthProvider";
 import ProtectedRoute from "./components/ProtectedRoute";
@@ -23,6 +24,7 @@ function App() {
                         <Route element={<AppLayout />}>
 
                             <Route path="/profile" element={<Profile />} />
+                            <Route path="/profile/:userID" element={<UserProfile />} />
                             <Route path="/feed" element={<h1>Feed</h1>} />
                             <Route path="/gallery" element={<h1>Galeria</h1>} />
                             <Route path="/notifications" element={<h1>Notificações</h1>} />

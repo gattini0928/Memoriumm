@@ -147,3 +147,14 @@
     font-size: 1.4rem;
     color: var(--color-text-muted);
 }
+
+.follow-user {
+    text-decoration: none;
+    color: inherit;
+    cursor: pointer;
+}
+
+.follow-user:focus-visible {
+    outline: 2px solid var(--color-brand-orange);
+    outline-offset: -2px;
+}

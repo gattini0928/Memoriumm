@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useAuth } from "../contexts/AuthContext";
 import FollowListModal from "../components/FollowListModal";
 import CreateMemoryModal from "../components/CreateMemoryModal";
+import MemoryCard from "../components/MemoryCard";
 
 import {
     UserRound,
@@ -10,11 +11,7 @@ import {
     Save,
     CheckCircle,
     X,
-    Heart,
-    MessageCircle,
     Leaf,
-    Bookmark,
-    Pin,
     Images,
     Camera,
     LockKeyhole,
@@ -498,101 +495,18 @@ function Profile() {
             ) : (
 
                 memories.map(memory => (
-
-                    <article
-                        className="memory-card"
+                    <MemoryCard
                         key={memory.uuid}
-                    >
-
-                        {memory.pinned && (
-                            <div className="memory-pinned">
-                                <Pin size={14} />
-                                Memória fixada
-                            </div>
-                        )}
-
-                        <header className="memory-header">
-
-                            <div className="memory-avatar">
-                                {user.profilePicture ? (
-                                    <img
-                                        src={user.profilePicture}
-                                        alt="Foto de perfil"
-                                    />
-                                ) : (
-                                    <UserRound size={24} />
-                                )}
-                            </div>
-
-                            <div className="memory-author">
-                                <strong>{user.name}</strong>
-                                <span>@{user.username}</span>
-                            </div>
-
-                            <time className="memory-date">
-                                {new Date(memory.createdAt)
-                                    .toLocaleDateString("pt-BR")}
-                            </time>
-
-                        </header>
-
-                        <div className="memory-content">
-
-                            <h3>{memory.title}</h3>
-
-                            <p>{memory.description}</p>
-
-                            {memory.photo && (
-                                <img
-                                    className="memory-photo"
-                                    src={memory.photo}
-                                    alt={memory.title}
-                                    loading="lazy"
-                                />
-                            )}
-
-                            <div className="memory-tags">
-                                {memory.tags?.map(tag => (
-                                    <span key={tag.id}>
-                                        {tag.icon}{tag.name}
-                                    </span>
-                                ))}
-                            </div>
-
-                        </div>
-
-                        <footer className="memory-actions">
-
-                            <span className={memory.liked ? "active" : ""}>
-                                <Heart size={19} />
-                                {memory.likesCount}
-                            </span>
-
-                            <span className={memory.autumnHyped ? "active" : ""}>
-                                <Leaf size={19} />
-                                {memory.autumnHypesCount}
-                            </span>
-
-                            <span>
-                                <MessageCircle size={19} />
-                                {memory.commentsCount}
-                            </span>
-
-                            <span className={memory.favorited ? "active" : ""}>
-                                <Bookmark size={19} />
-                            </span>
-
-                        </footer>
-
-                    </article>
-
+                        memory={memory}
+                        author={user}
+                    />
                 ))
-
             )}
 
         </section>
         {followModal && (
             <FollowListModal
+                profile={user}
                 initialType={followModal}
                 onClose={() => setFollowModal(null)}
             />

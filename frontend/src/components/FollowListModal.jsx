@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "../contexts/AuthContext";
+import { Link } from "react-router-dom";
 
 import {
     Users,
@@ -13,9 +14,8 @@ import "../styles/followListModal.css";
 
 const API_URL = import.meta.env.VITE_API_URL;
 
-function FollowListModal({ initialType, onClose }) {
-
-    const { user, token } = useAuth();
+function FollowListModal({ profile, initialType, onClose }) {
+    const { token, logout } = useAuth();
 
     const [type, setType] = useState(initialType);
     const [users, setUsers] = useState([]);
@@ -33,7 +33,7 @@ function FollowListModal({ initialType, onClose }) {
 
             try {
                 const response = await fetch(
-                    `${API_URL}/users/${user.uuid}/${type}`,
+                    `${API_URL}/users/${profile.uuid}/${type}`,
                     {
                         headers: {
                             Authorization: `Bearer ${token}`
@@ -41,6 +41,13 @@ function FollowListModal({ initialType, onClose }) {
                         signal: controller.signal
                     }
                 );
+
+                if (controller.signal.aborted) return;
+
+                if (response.status === 401) {
+                    logout();
+                    return;
+                }
 
                 if (!response.ok) {
                     throw new Error();
@@ -67,7 +74,7 @@ function FollowListModal({ initialType, onClose }) {
 
         return () => controller.abort();
 
-    }, [user.uuid, token, type]);
+    }, [profile.uuid, token, type, logout]);
 
     return (
         <div
@@ -107,7 +114,7 @@ function FollowListModal({ initialType, onClose }) {
                         onClick={() => setType("followers")}
                     >
                         <Users size={18} />
-                        Seguidores ({user.followersCount})
+                        Seguidores ({profile.followersCount})
                     </button>
 
                     <button
@@ -116,7 +123,7 @@ function FollowListModal({ initialType, onClose }) {
                         onClick={() => setType("following")}
                     >
                         <UserRoundCheck size={18} />
-                        Seguindo ({user.followingCount})
+                        Seguindo ({profile.followingCount})
                     </button>
 
                 </div>
@@ -140,17 +147,20 @@ function FollowListModal({ initialType, onClose }) {
                         <p className="follow-modal-empty">
                             {type === "followers"
                                 ? "Nenhum seguidor ainda."
-                                : "Você ainda não segue ninguém."}
+                                : "Nenhum usuário seguido ainda."}
                         </p>
 
                     ) : (
 
                         users.map(person => (
 
-                            <article
+                            <Link
+                                to={`/profile/${person.uuid}`}
                                 className="follow-user"
                                 key={person.uuid}
+                                onClick={onClose}
                             >
+                            
 
                                 <div className="follow-user-avatar">
 
@@ -178,7 +188,7 @@ function FollowListModal({ initialType, onClose }) {
 
                                 </div>
 
-                            </article>
+                            </Link>
 
                         ))
 
