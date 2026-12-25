@@ -1584,4 +1584,51 @@ class UserControllerTest {
 
         verify(service).rejectFollowRequest(userId, requestId);
     }
+
+    @Test
+    void shouldReturnFollowStatus() {
+
+        UUID userID = UUID.randomUUID();
+        UUID followingID = UUID.randomUUID();
+        UUID requestedID = UUID.randomUUID();
+
+        FollowStatusDTO dto = new FollowStatusDTO(
+                Set.of(followingID),
+                Set.of(requestedID)
+        );
+
+        when(service.getFollowStatus(userID))
+                .thenReturn(dto);
+
+        MvcTestResult result = mockMvc.get()
+                .uri("/users/me/follow-status")
+                .with(jwt().jwt(token ->
+                        token.subject(userID.toString())
+                ))
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.OK);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.following[0]")
+                .isEqualTo(followingID.toString());
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.requested[0]")
+                .isEqualTo(requestedID.toString());
+
+        verify(service).getFollowStatus(userID);
+    }
+
+    @Test
+    void shouldReturn401WhenFollowStatusIsUnauthenticated() {
+
+        MvcTestResult result = mockMvc.get()
+                .uri("/users/me/follow-status")
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.UNAUTHORIZED);
+
+        verifyNoInteractions(service);
+    }
 }

@@ -2,7 +2,6 @@
 package com.memoriumm.controllers;
 
 import com.memoriumm.dtos.*;
-import com.memoriumm.mappers.UserMapper;
 import com.memoriumm.services.UserService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -155,6 +154,19 @@ public class UserController {
 
         return ResponseEntity.ok(
                 service.getAllFollowRequests(userId)
+        );
+    }
+
+    @GetMapping("/me/follow-status")
+    public ResponseEntity<FollowStatusDTO> getFollowStatus(
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+        UUID userID = UUID.fromString(
+                Objects.requireNonNull(jwt.getSubject())
+        );
+
+        return ResponseEntity.ok(
+                service.getFollowStatus(userID)
         );
     }
 

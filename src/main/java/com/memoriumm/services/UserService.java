@@ -1,9 +1,6 @@
 package com.memoriumm.services;
 
-import com.memoriumm.dtos.FollowRequestDTO;
-import com.memoriumm.dtos.LoginResponseDTO;
-import com.memoriumm.dtos.UpdateProfileDTO;
-import com.memoriumm.dtos.UserResponseDTO;
+import com.memoriumm.dtos.*;
 import com.memoriumm.entities.FollowRequest;
 import com.memoriumm.entities.User;
 import com.memoriumm.enums.PrivacyTypes;
@@ -18,15 +15,11 @@ import com.memoriumm.validators.PasswordValidator;
 import com.memoriumm.validators.UsernameValidator;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
@@ -223,6 +216,30 @@ public class UserService {
         }
 
         return requests;
+    }
+
+    @Transactional(readOnly = true)
+    public FollowStatusDTO getFollowStatus(UUID userID) {
+
+        RequireOwner.requireOwner(userID);
+
+        User user = repository.findById(userID)
+                .orElseThrow(UserNotFoundException::new);
+
+        Set<UUID> following = new HashSet<>();
+        Set<UUID> requested = new HashSet<>();
+
+        for (User followed : user.getFollowing()) {
+            following.add(followed.getUuid());
+        }
+
+        for (FollowRequest request :
+                followRequestRepository.findAllByRequester_Uuid(userID)) {
+
+            requested.add(request.getRecipient().getUuid());
+        }
+
+        return new FollowStatusDTO(following, requested);
     }
 
     @Transactional

@@ -20,4 +20,5 @@ public interface FollowRequestRepository
     );
 
     List<FollowRequest> findAllByRecipient_Uuid(UUID recipientId);
+    List<FollowRequest> findAllByRequester_Uuid(UUID requesterId);
 }

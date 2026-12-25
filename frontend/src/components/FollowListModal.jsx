@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "../contexts/AuthContext";
 import { Link } from "react-router-dom";
+import FollowButton from "./FollowButton";
+import { useFollowStatus } from "../hooks/useFollowStatus";
 
 import {
     Users,
     UserRoundCheck,
     UserRound,
-    Images,
     X
 } from "lucide-react";
 
@@ -15,12 +16,19 @@ import "../styles/followListModal.css";
 const API_URL = import.meta.env.VITE_API_URL;
 
 function FollowListModal({ profile, initialType, onClose }) {
-    const { token, logout } = useAuth();
+    const { user, token, logout } = useAuth();
 
     const [type, setType] = useState(initialType);
     const [users, setUsers] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
+    const {
+        followStatus,
+        getStatus,
+        toggleFollow,
+        changingID,
+        followError
+    } = useFollowStatus();
 
     useEffect(() => {
 
@@ -76,6 +84,15 @@ function FollowListModal({ profile, initialType, onClose }) {
 
     }, [profile.uuid, token, type, logout]);
 
+    const visibleUsers =
+        profile.uuid === user.uuid &&
+        type === "following" &&
+        followStatus
+            ? users.filter(person =>
+                followStatus.following.includes(person.uuid)
+            )
+            : users;
+
     return (
         <div
             className="follow-modal-overlay"
@@ -128,6 +145,12 @@ function FollowListModal({ profile, initialType, onClose }) {
 
                 </div>
 
+                {followError && (
+                    <p className="message error" role="alert">
+                        {followError}
+                    </p>
+                )}
+
                 <div className="follow-modal-list">
 
                     {loading ? (
@@ -142,7 +165,7 @@ function FollowListModal({ profile, initialType, onClose }) {
                             {error}
                         </p>
 
-                    ) : users.length === 0 ? (
+                    ) : visibleUsers.length === 0 ? (
 
                         <p className="follow-modal-empty">
                             {type === "followers"
@@ -152,43 +175,56 @@ function FollowListModal({ profile, initialType, onClose }) {
 
                     ) : (
 
-                        users.map(person => (
+                   visibleUsers.map(person => (
 
-                            <Link
-                                to={`/profile/${person.uuid}`}
-                                className="follow-user"
-                                key={person.uuid}
-                                onClick={onClose}
-                            >
-                            
+                    <article
+                        className="follow-user"
+                        key={person.uuid}
+                    >
 
-                                <div className="follow-user-avatar">
+                        <Link
+                            to={`/profile/${person.uuid}`}
+                            className="follow-user-link"
+                            onClick={onClose}
+                        >
 
-                                    {person.profilePicture ? (
-                                        <img
-                                            src={person.profilePicture}
-                                            alt={`Foto de ${person.username}`}
-                                        />
-                                    ) : (
-                                        <UserRound size={25} />
-                                    )}
+                            <div className="follow-user-avatar">
 
-                                </div>
+                                {person.profilePicture ? (
+                                    <img
+                                        src={person.profilePicture}
+                                        alt={`Foto de ${person.username}`}
+                                    />
+                                ) : (
+                                    <UserRound size={25} />
+                                )}
 
-                                <div className="follow-user-info">
+                            </div>
 
-                                    <strong>
-                                        @{person.username}
-                                    </strong>
+                            <div className="follow-user-info">
 
-                                    <span>
-                                        <Images size={14} />
-                                        Memórias
-                                    </span>
+                                <strong>@{person.username}</strong>
 
-                                </div>
+                                <span>{person.name}</span>
 
-                            </Link>
+                            </div>
+
+                        </Link>
+
+                        {person.uuid !== user.uuid && (
+                            <FollowButton
+                                status={getStatus(person.uuid)}
+                                followBack={
+                                    profile.uuid === user.uuid &&
+                                    type === "followers"
+                                }
+                                loading={changingID === person.uuid}
+                                disabled={changingID !== null}
+                                onClick={() => toggleFollow(person.uuid)}
+                            />
+                        )}
+
+                        </article>
 
                         ))
 

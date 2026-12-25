@@ -1,0 +1,68 @@
+.follow-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+
+    padding: 0.9rem 1.2rem;
+    border: 1px solid var(--color-border);
+    border-radius: 0.8rem;
+
+    font-family: inherit;
+    font-size: 1.2rem;
+    font-weight: 500;
+    white-space: nowrap;
+
+    flex-shrink: 0;
+    cursor: pointer;
+
+    transition:
+        background-color 0.2s ease,
+        border-color 0.2s ease,
+        color 0.2s ease;
+}
+
+.follow-btn.none {
+    background: transparent;
+    border-color: var(--color-brand-orange);
+    color: var(--color-brand-orange);
+}
+
+.follow-btn.none:hover {
+    background: var(--color-hover);
+}
+
+.follow-btn.following {
+    background: var(--color-card);
+    color: var(--color-autumn);
+}
+
+.follow-btn.following:hover {
+    color: var(--color-brand-red);
+    border-color: var(--color-brand-red);
+}
+
+.follow-btn.requested {
+    background: var(--color-card);
+    color: var(--color-text-muted);
+}
+
+.follow-btn.requested:hover {
+    border-color: var(--color-autumn);
+    color: var(--color-autumn);
+}
+
+.follow-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.follow-spinner {
+    animation: follow-spin 0.8s linear infinite;
+}
+
+@keyframes follow-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}

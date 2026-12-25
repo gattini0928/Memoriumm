@@ -12,6 +12,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -43,6 +44,22 @@ class FollowRequestRepositoryTest {
                 .password("Password123#")
                 .privacy(PrivacyTypes.PRIVATE)
                 .build();
+
+        return userRepository.saveAndFlush(user);
+    }
+
+    private User createFollowStatusUser() {
+
+        String suffix = UUID.randomUUID()
+                .toString().substring(0, 8);
+
+        User user = new User();
+
+        user.setName("Usuario Teste");
+        user.setUsername("user_" + suffix);
+        user.setEmail("user_" + suffix + "@email.com");
+        user.setPassword("Password123!");
+        user.setPrivacy(PrivacyTypes.PRIVATE);
 
         return userRepository.saveAndFlush(user);
     }
@@ -144,4 +161,55 @@ class FollowRequestRepositoryTest {
         assertThat(repository.existsById(request.getUuid()))
                 .isFalse();
     }
+
+    @Test
+    void shouldFindAllFollowRequestsByRequesterUuid() {
+
+        User requester = createFollowStatusUser();
+        User firstRecipient = createFollowStatusUser();
+        User secondRecipient = createFollowStatusUser();
+
+        FollowRequest firstRequest = FollowRequest.builder()
+                .requester(requester)
+                .recipient(firstRecipient)
+                .build();
+
+        FollowRequest secondRequest = FollowRequest.builder()
+                .requester(requester)
+                .recipient(secondRecipient)
+                .build();
+
+        FollowRequest receivedRequest = FollowRequest.builder()
+                .requester(firstRecipient)
+                .recipient(requester)
+                .build();
+
+        repository.saveAllAndFlush(
+                List.of(firstRequest, secondRequest, receivedRequest)
+        );
+
+        List<FollowRequest> result =
+                repository.findAllByRequester_Uuid(requester.getUuid());
+
+        assertThat(result).hasSize(2);
+
+        assertThat(result)
+                .extracting(request -> request.getRecipient().getUuid())
+                .containsExactlyInAnyOrder(
+                        firstRecipient.getUuid(),
+                        secondRecipient.getUuid()
+                );
+    }
+
+    @Test
+    void shouldReturnEmptyWhenRequesterHasNoFollowRequests() {
+
+        User user = createFollowStatusUser();
+
+        List<FollowRequest> result =
+                repository.findAllByRequester_Uuid(user.getUuid());
+
+        assertThat(result).isEmpty();
+    }
+
 }

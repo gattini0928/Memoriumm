@@ -1,5 +1,8 @@
 import { NavLink } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
+import { useState } from "react";
+import NotificationsModal from "./NotificationsModal";
+import { useFollowRequests } from "../hooks/useFollowRequests";
 
 import {
     House,
@@ -16,6 +19,17 @@ import "../styles/navbar.css";
 function Navbar() {
 
     const { logout } = useAuth();
+
+    const [notificationsOpen, setNotificationsOpen] = useState(false);
+
+    const {
+        requests,
+        loading,
+        error,
+        processingID,
+        loadRequests,
+        respondToRequest
+    } = useFollowRequests();
 
     return (
         <nav className="navbar" aria-label="Navegação principal">
@@ -43,10 +57,29 @@ function Navbar() {
                     <span>Galeria</span>
                 </NavLink>
 
-                <NavLink to="/notifications">
-                    <Bell size={24} />
+                <button
+                    type="button"
+                    className={`notification-trigger ${notificationsOpen ? "active" : ""}`}
+                    aria-label={`Notificações: ${requests.length} solicitações pendentes`}
+                    onClick={() => {
+                        loadRequests();
+                        setNotificationsOpen(true);
+                    }}
+                    aria-haspopup="dialog"
+                    aria-expanded={notificationsOpen}
+                >
+                    <span className="notification-icon">
+                        <Bell size={24} />
+
+                        {requests.length > 0 && (
+                            <span className="notification-badge">
+                                {requests.length > 99 ? "99+" : requests.length}
+                            </span>
+                        )}
+                    </span>
+
                     <span>Notificações</span>
-                </NavLink>
+                </button>
 
                 <NavLink to="/settings">
                     <Settings size={24} />
@@ -63,6 +96,17 @@ function Navbar() {
                 <LogOut size={24} />
                 <span>Sair</span>
             </button>
+
+        {notificationsOpen && (
+            <NotificationsModal
+                requests={requests}
+                loading={loading}
+                error={error}
+                processingID={processingID}
+                onRespond={respondToRequest}
+                onClose={() => setNotificationsOpen(false)}
+            />
+        )}                
 
         </nav>
     );

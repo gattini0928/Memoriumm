@@ -1,9 +1,6 @@
 package com.memoriumm.services;
 
-import com.memoriumm.dtos.FollowRequestDTO;
-import com.memoriumm.dtos.LoginResponseDTO;
-import com.memoriumm.dtos.UpdateProfileDTO;
-import com.memoriumm.dtos.UserResponseDTO;
+import com.memoriumm.dtos.*;
 import com.memoriumm.entities.FollowRequest;
 import com.memoriumm.entities.User;
 import com.memoriumm.enums.PrivacyTypes;
@@ -82,6 +79,19 @@ class UserServiceTest {
 
         SecurityContextHolder.getContext()
                 .setAuthentication(authentication);
+    }
+
+    private void authenticateForFollowStatus(UUID userID) {
+
+        Jwt jwt = Jwt.withTokenValue("test-token")
+                .header("alg", "HS256")
+                .claim("sub", userID.toString())
+                .build();
+
+        SecurityContextHolder.getContext()
+                .setAuthentication(
+                        new JwtAuthenticationToken(jwt, List.of())
+                );
     }
 
     @Test
@@ -1485,4 +1495,102 @@ class UserServiceTest {
 
         verifyNoInteractions(repository, passwordEncoder);
     }
+
+    @Test
+    void shouldReturnFollowStatus() {
+
+        UUID userID = UUID.randomUUID();
+        UUID followingID = UUID.randomUUID();
+        UUID requestedID = UUID.randomUUID();
+
+        authenticateForFollowStatus(userID);
+
+        User user = new User();
+        user.setUuid(userID);
+
+        User following = new User();
+        following.setUuid(followingID);
+
+        User requested = new User();
+        requested.setUuid(requestedID);
+
+        user.getFollowing().add(following);
+
+        FollowRequest request = FollowRequest.builder()
+                .requester(user)
+                .recipient(requested)
+                .build();
+
+        when(repository.findById(userID))
+                .thenReturn(Optional.of(user));
+
+        when(followRequestRepository.findAllByRequester_Uuid(userID))
+                .thenReturn(List.of(request));
+
+        FollowStatusDTO result = service.getFollowStatus(userID);
+
+        assertThat(result.following())
+                .containsExactly(followingID);
+
+        assertThat(result.requested())
+                .containsExactly(requestedID);
+
+        verify(repository).findById(userID);
+
+        verify(followRequestRepository)
+                .findAllByRequester_Uuid(userID);
+    }
+
+    @Test
+    void shouldReturnEmptyFollowStatus() {
+
+        UUID userID = UUID.randomUUID();
+
+        authenticateForFollowStatus(userID);
+
+        User user = new User();
+        user.setUuid(userID);
+
+        when(repository.findById(userID))
+                .thenReturn(Optional.of(user));
+
+        when(followRequestRepository.findAllByRequester_Uuid(userID))
+                .thenReturn(List.of());
+
+        FollowStatusDTO result = service.getFollowStatus(userID);
+
+        assertThat(result.following()).isEmpty();
+        assertThat(result.requested()).isEmpty();
+    }
+
+    @Test
+    void shouldThrowWhenFollowStatusUserDoesNotExist() {
+
+        UUID userID = UUID.randomUUID();
+
+        authenticateForFollowStatus(userID);
+
+        when(repository.findById(userID))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.getFollowStatus(userID))
+                .isInstanceOf(UserNotFoundException.class);
+
+        verifyNoInteractions(followRequestRepository);
+    }
+
+    @Test
+    void shouldRejectFollowStatusFromAnotherUser() {
+
+        UUID authenticatedID = UUID.randomUUID();
+        UUID anotherUserID = UUID.randomUUID();
+
+        authenticateForFollowStatus(authenticatedID);
+
+        assertThatThrownBy(() -> service.getFollowStatus(anotherUserID))
+                .isInstanceOf(AccessDeniedException.class);
+
+        verifyNoInteractions(repository, followRequestRepository);
+    }
+
 }
