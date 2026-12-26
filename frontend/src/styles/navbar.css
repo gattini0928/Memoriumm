@@ -22,7 +22,7 @@
 }
 
 .navbar-links a,
-.navbar-links .notification-trigger,
+.navbar-links .nav-link,
 .navbar-logout {
     display: flex;
     flex: 1;
@@ -42,12 +42,12 @@
 }
 
 .navbar-links a.active,
-.navbar-links .notification-trigger.active {
+.navbar-links .nav-link.active {
     color: var(--color-brand-orange);
 }
 
 .navbar-links a:hover,
-.navbar-links .notification-trigger:hover {
+.navbar-links .nav-link:hover {
     color: var(--color-autumn);
 }
 
@@ -108,7 +108,7 @@
     }
 
     .navbar-links a,
-    .navbar-links .notification-trigger,
+    .navbar-links .nav-link,
     .navbar-logout {
         flex: none;
         flex-direction: row;
@@ -120,13 +120,40 @@
     }
 
     .navbar-links a.active,
-    .navbar-links .notification-trigger.active {
+    .navbar-links .nav-link.active {
         background: var(--color-card);
     }
 
     .navbar-links a:hover,
-    .navbar-links .notification-trigger:hover,
+    .navbar-links .nav-link:hover,
     .navbar-logout:hover {
         background: var(--color-hover);
     }
+
+    .navbar {
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: none;
+    }
+
+    .navbar::-webkit-scrollbar {
+        display: none;
+    }
+
+    .navbar > * {
+        flex-shrink: 0;
+    }
+
+    .navbar-links {
+        flex-shrink: 0;
+    }
+
+    .navbar-links > * {
+        flex-shrink: 0;
+    }
+}
+
+.search-trigger {
+    font-family: inherit;
+    cursor: pointer;
 }

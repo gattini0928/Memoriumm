@@ -13,6 +13,7 @@ import com.memoriumm.validators.EmailValidator;
 import com.memoriumm.validators.NameValidator;
 import com.memoriumm.validators.PasswordValidator;
 import com.memoriumm.validators.UsernameValidator;
+import org.springframework.data.domain.Limit;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -127,6 +128,31 @@ public class UserService {
                 .orElseThrow(UserNotFoundException::new);
 
         return mapper.toDTO(user);
+    }
+
+    @Transactional(readOnly = true)
+    public List<UserResponseDTO> searchUsers(UUID id, String query) {
+
+        repository.findById(id)
+                .orElseThrow(UserNotFoundException::new);
+
+        if (query == null || query.trim().length() < 2) {
+            return List.of();
+        }
+
+        List<User> users = repository.findUserByNameOrUsername(
+                id,
+                query.trim(),
+                Limit.of(20)
+        );
+
+        List<UserResponseDTO> usersDTO = new ArrayList<>();
+
+        for (User user : users) {
+            usersDTO.add(mapper.toDTO(user));
+        }
+
+        return usersDTO;
     }
 
     @Transactional

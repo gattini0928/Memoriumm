@@ -7,10 +7,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.data.domain.Limit;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
@@ -29,6 +31,19 @@ class UserRepositoryTest {
 
  @Autowired
  private UserRepository repository;
+
+ private User createSearchUser(String name, String username) {
+
+  User user = new User();
+
+  user.setName(name);
+  user.setUsername(username);
+  user.setEmail(username + "@gmail.com");
+  user.setPassword("Password123#");
+  user.setPrivacy(PrivacyTypes.PUBLIC);
+
+  return repository.saveAndFlush(user);
+ }
 
  @Test
  void shouldReturnFalseWhenEmailDoesNotExist() {
@@ -96,4 +111,147 @@ class UserRepositoryTest {
 
   assertThat(result).isEmpty();
  }
+
+ @Test
+ void shouldSearchUsersByPartialName() {
+
+  User requester = createSearchUser("Requester", "requester");
+  User target = createSearchUser("Maria Silva", "maria123");
+
+  List<User> result = repository.findUserByNameOrUsername(
+          requester.getUuid(),
+          "Silva",
+          Limit.of(20)
+  );
+
+  assertThat(result.size()).isEqualTo(1);
+  assertThat(result.getFirst().getUuid()).isEqualTo(target.getUuid());
+ }
+
+ @Test
+ void shouldSearchUsersByPartialUsername() {
+
+  User requester = createSearchUser("Requester", "requester");
+  User target = createSearchUser("Maria Silva", "maria123");
+
+  List<User> result = repository.findUserByNameOrUsername(
+          requester.getUuid(),
+          "ria123",
+          Limit.of(20)
+  );
+
+  assertThat(result.size()).isEqualTo(1);
+  assertThat(result.getFirst().getUuid()).isEqualTo(target.getUuid());
+ }
+
+ @Test
+ void shouldSearchUsersIgnoringCase() {
+
+  User requester = createSearchUser("Requester", "requester");
+
+  User first = createSearchUser("Maria Silva", "silva123");
+  User second = createSearchUser("Ana Souza", "maria123");
+
+  List<User> result = repository.findUserByNameOrUsername(
+          requester.getUuid(),
+          "MARIA",
+          Limit.of(20)
+  );
+
+  org.assertj.core.api.Assertions.assertThat(result)
+          .extracting(User::getUuid)
+          .containsExactlyInAnyOrder(
+                  first.getUuid(),
+                  second.getUuid()
+          );
+ }
+
+ @Test
+ void shouldExcludeAuthenticatedUserFromSearchResults() {
+
+  User requester = createSearchUser("Gabriel Silva", "gabriel123");
+  User target = createSearchUser("Gabriel Souza", "gabriel456");
+
+  List<User> result = repository.findUserByNameOrUsername(
+          requester.getUuid(),
+          "gabriel",
+          Limit.of(20)
+  );
+
+  org.assertj.core.api.Assertions.assertThat(result)
+          .extracting(User::getUuid)
+          .containsExactly(target.getUuid())
+          .doesNotContain(requester.getUuid());
+ }
+
+ @Test
+ void shouldReturnEmptyListWhenNoUsersMatchSearch() {
+
+  User requester = createSearchUser("Requester", "requester");
+
+  createSearchUser("Maria Silva", "maria123");
+
+  List<User> result = repository.findUserByNameOrUsername(
+          requester.getUuid(),
+          "inexistente",
+          Limit.of(20)
+  );
+
+  org.assertj.core.api.Assertions.assertThat(result)
+          .isEmpty();
+ }
+
+ @Test
+ void shouldReturnSearchResultsOrderedByUsername() {
+
+  User requester = createSearchUser("Requester", "requester");
+
+  createSearchUser("Maria Silva", "maria003");
+  createSearchUser("Maria Souza", "maria001");
+  createSearchUser("Maria Costa", "maria002");
+
+  List<User> result = repository.findUserByNameOrUsername(
+          requester.getUuid(),
+          "maria",
+          Limit.of(20)
+  );
+
+  org.assertj.core.api.Assertions.assertThat(result)
+          .extracting(User::getUsername)
+          .containsExactly(
+                  "maria001",
+                  "maria002",
+                  "maria003"
+          );
+ }
+
+ @Test
+ void shouldLimitSearchResultsToTwentyUsers() {
+
+  User requester = createSearchUser("Requester", "requester");
+
+  for (int i = 0; i < 25; i++) {
+
+   createSearchUser(
+           "Search User " + i,
+           String.format("searchuser%02d", i)
+   );
+  }
+
+  List<User> result = repository.findUserByNameOrUsername(
+          requester.getUuid(),
+          "searchuser",
+          Limit.of(20)
+  );
+
+  org.assertj.core.api.Assertions.assertThat(result)
+          .hasSize(20);
+
+  assertThat(result.getFirst().getUsername())
+          .isEqualTo("searchuser00");
+
+  assertThat(result.getLast().getUsername())
+          .isEqualTo("searchuser19");
+ }
+
 }

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Limit;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -1593,4 +1594,160 @@ class UserServiceTest {
         verifyNoInteractions(repository, followRequestRepository);
     }
 
+    @Test
+    void shouldSearchUsersAndPreserveResultsOrder() {
+
+        UUID userID = UUID.randomUUID();
+
+        authenticateForFollowStatus(userID);
+
+        User requester = new User();
+        requester.setUuid(userID);
+
+        User firstUser = new User();
+        firstUser.setUuid(UUID.randomUUID());
+
+        User secondUser = new User();
+        secondUser.setUuid(UUID.randomUUID());
+
+        UserResponseDTO firstDTO = mock(UserResponseDTO.class);
+        UserResponseDTO secondDTO = mock(UserResponseDTO.class);
+
+        when(repository.findById(userID))
+                .thenReturn(Optional.of(requester));
+
+        when(repository.findUserByNameOrUsername(
+                eq(userID),
+                eq("gabriel"),
+                any(Limit.class)
+        )).thenReturn(List.of(firstUser, secondUser));
+
+        when(mapper.toDTO(firstUser)).thenReturn(firstDTO);
+        when(mapper.toDTO(secondUser)).thenReturn(secondDTO);
+
+        List<UserResponseDTO> result =
+                service.searchUsers(userID, "gabriel");
+
+        assertThat(result).containsExactly(firstDTO, secondDTO);
+
+        verify(repository).findUserByNameOrUsername(
+                eq(userID),
+                eq("gabriel"),
+                argThat(limit ->
+                        limit.isLimited() && limit.max() == 20
+                )
+        );
+
+        verify(mapper).toDTO(firstUser);
+        verify(mapper).toDTO(secondUser);
+    }
+
+    @Test
+    void shouldTrimSearchQueryAndAcceptTwoCharacters() {
+
+        UUID userID = UUID.randomUUID();
+
+        authenticateForFollowStatus(userID);
+
+        User requester = new User();
+        requester.setUuid(userID);
+
+        User target = new User();
+        target.setUuid(UUID.randomUUID());
+
+        UserResponseDTO expectedDTO = mock(UserResponseDTO.class);
+
+        when(repository.findById(userID))
+                .thenReturn(Optional.of(requester));
+
+        when(repository.findUserByNameOrUsername(
+                eq(userID),
+                eq("ga"),
+                any(Limit.class)
+        )).thenReturn(List.of(target));
+
+        when(mapper.toDTO(target)).thenReturn(expectedDTO);
+
+        List<UserResponseDTO> result =
+                service.searchUsers(userID, "  ga  ");
+
+        assertThat(result).containsExactly(expectedDTO);
+
+        verify(repository).findUserByNameOrUsername(
+                eq(userID),
+                eq("ga"),
+                any(Limit.class)
+        );
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {" ", "   ", "g", " g "})
+    void shouldReturnEmptyListWhenSearchQueryIsInvalid(String query) {
+
+        UUID userID = UUID.randomUUID();
+
+        authenticateForFollowStatus(userID);
+
+        User requester = new User();
+        requester.setUuid(userID);
+
+        when(repository.findById(userID))
+                .thenReturn(Optional.of(requester));
+
+        List<UserResponseDTO> result =
+                service.searchUsers(userID, query);
+
+        assertThat(result).isEmpty();
+
+        verify(repository).findById(userID);
+        verifyNoMoreInteractions(repository);
+        verifyNoInteractions(mapper);
+    }
+
+    @Test
+    void shouldReturnEmptyListWhenNoUsersMatchQuery() {
+
+        UUID userID = UUID.randomUUID();
+
+        authenticateForFollowStatus(userID);
+
+        User requester = new User();
+        requester.setUuid(userID);
+
+        when(repository.findById(userID))
+                .thenReturn(Optional.of(requester));
+
+        when(repository.findUserByNameOrUsername(
+                eq(userID),
+                eq("inexistente"),
+                any(Limit.class)
+        )).thenReturn(List.of());
+
+        List<UserResponseDTO> result =
+                service.searchUsers(userID, "inexistente");
+
+        assertThat(result).isEmpty();
+
+        verifyNoInteractions(mapper);
+    }
+
+    @Test
+    void shouldThrowWhenSearchRequesterDoesNotExist() {
+
+        UUID userID = UUID.randomUUID();
+
+        authenticateForFollowStatus(userID);
+
+        when(repository.findById(userID))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() ->
+                service.searchUsers(userID, "gabriel")
+        ).isInstanceOf(UserNotFoundException.class);
+
+        verify(repository).findById(userID);
+        verifyNoMoreInteractions(repository);
+        verifyNoInteractions(mapper);
+    }
 }

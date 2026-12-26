@@ -68,6 +68,19 @@ public class UserController {
         return ResponseEntity.status(HttpStatus.OK).body(service.findUserById(id));
     }
 
+    @GetMapping("/search")
+    public ResponseEntity<List<UserResponseDTO>> searchProfile(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestParam String query) {
+
+        UUID id = UUID.fromString(
+                Objects.requireNonNull(jwt.getSubject())
+        );
+
+        return ResponseEntity.status(HttpStatus.OK)
+                .body(service.searchUsers(id, query));
+    }
+
     @PatchMapping("/me")
     public ResponseEntity<UserResponseDTO> updateProfile(
             @AuthenticationPrincipal Jwt jwt,

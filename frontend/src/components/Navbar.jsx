@@ -3,6 +3,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { useState } from "react";
 import NotificationsModal from "./NotificationsModal";
 import { useFollowRequests } from "../hooks/useFollowRequests";
+import UserSearchModal from "./UserSearchModal";
 
 import {
     House,
@@ -10,7 +11,8 @@ import {
     Images,
     Bell,
     Settings,
-    LogOut
+    LogOut,
+    Search
 } from "lucide-react";
 
 import logo from "../assets/memoriumm-desktop.svg";
@@ -21,6 +23,8 @@ function Navbar() {
     const { logout } = useAuth();
 
     const [notificationsOpen, setNotificationsOpen] = useState(false);
+
+    const [searchOpen, setSearchOpen] = useState(false);
 
     const {
         requests,
@@ -47,6 +51,18 @@ function Navbar() {
                     <span>Feed</span>
                 </NavLink>
 
+                <button
+                    type="button"
+                    className={`nav-link search-trigger ${searchOpen ? "active" : ""}`}
+                    onClick={() => setSearchOpen(true)}
+                    aria-label="Pesquisar usuários"
+                    aria-haspopup="dialog"
+                    aria-expanded={searchOpen}
+                >
+                    <Search size={24} />
+                    <span>Pesquisar</span>
+                </button>
+
                 <NavLink to="/profile">
                     <UserRound size={24} />
                     <span>Perfil</span>
@@ -59,7 +75,7 @@ function Navbar() {
 
                 <button
                     type="button"
-                    className={`notification-trigger ${notificationsOpen ? "active" : ""}`}
+                    className={`nav-link notification-trigger ${notificationsOpen ? "active" : ""}`}
                     aria-label={`Notificações: ${requests.length} solicitações pendentes`}
                     onClick={() => {
                         loadRequests();
@@ -96,17 +112,23 @@ function Navbar() {
                 <LogOut size={24} />
                 <span>Sair</span>
             </button>
+        
+            {searchOpen && (
+                <UserSearchModal
+                    onClose={() => setSearchOpen(false)}
+                />
+            )}
 
-        {notificationsOpen && (
-            <NotificationsModal
-                requests={requests}
-                loading={loading}
-                error={error}
-                processingID={processingID}
-                onRespond={respondToRequest}
-                onClose={() => setNotificationsOpen(false)}
-            />
-        )}                
+            {notificationsOpen && (
+                <NotificationsModal
+                    requests={requests}
+                    loading={loading}
+                    error={error}
+                    processingID={processingID}
+                    onRespond={respondToRequest}
+                    onClose={() => setNotificationsOpen(false)}
+                />
+            )}                
 
         </nav>
     );

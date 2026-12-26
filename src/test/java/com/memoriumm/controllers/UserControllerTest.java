@@ -75,6 +75,7 @@ class UserControllerTest {
     private static final String FOLLOW_REQUESTS_URL = "/users/me/follow-requests";
     private static final String ACCEPT_FOLLOW_REQUEST_URL = "/users/me/follow-requests/{requestId}/accept";
     private static final String REJECT_FOLLOW_REQUEST_URL = "/users/me/follow-requests/{requestId}/reject";
+    private static final String USER_SEARCH_URL = "/users/search";
 
     @Test
     void shouldSignUpReturningJsonAndCreatedHTTPStatus() {
@@ -1630,5 +1631,185 @@ class UserControllerTest {
         assertThat(result).hasStatus(HttpStatus.UNAUTHORIZED);
 
         verifyNoInteractions(service);
+    }
+
+    @Test
+    void shouldReturnUsersMatchingSearchQuery() {
+
+        UUID userID = UUID.randomUUID();
+
+        UserResponseDTO firstUser = new UserResponseDTO(
+                UUID.randomUUID(),
+                "Maria Silva",
+                "maria123",
+                null,
+                null,
+                PrivacyTypes.PUBLIC,
+                LocalDateTime.now(),
+                0,
+                0
+        );
+
+        UserResponseDTO secondUser = new UserResponseDTO(
+                UUID.randomUUID(),
+                "Maria Souza",
+                "maria456",
+                null,
+                null,
+                PrivacyTypes.PRIVATE,
+                LocalDateTime.now(),
+                0,
+                0
+        );
+
+        when(service.searchUsers(userID, "maria"))
+                .thenReturn(List.of(firstUser, secondUser));
+
+        MvcTestResult result = mockMvc.get()
+                .uri(USER_SEARCH_URL)
+                .param("query", "maria")
+                .with(jwt().jwt(token ->
+                        token.subject(userID.toString())
+                ))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.OK)
+                .hasContentTypeCompatibleWith(MediaType.APPLICATION_JSON);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$[0].uuid")
+                .isEqualTo(firstUser.uuid().toString());
+
+        assertThat(result).bodyJson()
+                .extractingPath("$[0].username")
+                .isEqualTo(firstUser.username());
+
+        assertThat(result).bodyJson()
+                .extractingPath("$[1].uuid")
+                .isEqualTo(secondUser.uuid().toString());
+
+        assertThat(result).bodyJson()
+                .extractingPath("$[1].username")
+                .isEqualTo(secondUser.username());
+
+        assertThat(result).bodyJson()
+                .doesNotHavePath("$[0].email");
+
+        assertThat(result).bodyJson()
+                .doesNotHavePath("$[0].password");
+
+        assertThat(result).bodyJson()
+                .doesNotHavePath("$[1].email");
+
+        assertThat(result).bodyJson()
+                .doesNotHavePath("$[1].password");
+
+        verify(service).searchUsers(userID, "maria");
+    }
+
+    @Test
+    void shouldReturnEmptyListWhenNoUsersMatchSearch() {
+
+        UUID userID = UUID.randomUUID();
+
+        when(service.searchUsers(userID, "inexistente"))
+                .thenReturn(List.of());
+
+        MvcTestResult result = mockMvc.get()
+                .uri(USER_SEARCH_URL)
+                .param("query", "inexistente")
+                .with(jwt().jwt(token ->
+                        token.subject(userID.toString())
+                ))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.OK);
+
+        assertThat(result).bodyJson()
+                .isEqualTo("[]");
+
+        verify(service).searchUsers(userID, "inexistente");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "g", " "})
+    void shouldReturnEmptyListWhenSearchQueryIsInvalid(String query) {
+
+        UUID userID = UUID.randomUUID();
+
+        when(service.searchUsers(userID, query))
+                .thenReturn(List.of());
+
+        MvcTestResult result = mockMvc.get()
+                .uri(USER_SEARCH_URL)
+                .param("query", query)
+                .with(jwt().jwt(token ->
+                        token.subject(userID.toString())
+                ))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.OK);
+
+        assertThat(result).bodyJson()
+                .isEqualTo("[]");
+
+        verify(service).searchUsers(userID, query);
+    }
+
+    @Test
+    void shouldReturn400WhenSearchQueryParameterIsMissing() {
+
+        UUID userID = UUID.randomUUID();
+
+        MvcTestResult result = mockMvc.get()
+                .uri(USER_SEARCH_URL)
+                .with(jwt().jwt(token ->
+                        token.subject(userID.toString())
+                ))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.BAD_REQUEST);
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void shouldReturn401WhenUserSearchIsUnauthenticated() {
+
+        MvcTestResult result = mockMvc.get()
+                .uri(USER_SEARCH_URL)
+                .param("query", "gabriel")
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.UNAUTHORIZED);
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void shouldReturn404WhenSearchRequesterDoesNotExist() {
+
+        UUID userID = UUID.randomUUID();
+
+        when(service.searchUsers(userID, "gabriel"))
+                .thenThrow(new UserNotFoundException());
+
+        MvcTestResult result = mockMvc.get()
+                .uri(USER_SEARCH_URL)
+                .param("query", "gabriel")
+                .with(jwt().jwt(token ->
+                        token.subject(userID.toString())
+                ))
+                .exchange();
+
+        assertThat(result)
+                .hasStatus(HttpStatus.NOT_FOUND);
+
+        verify(service).searchUsers(userID, "gabriel");
     }
 }

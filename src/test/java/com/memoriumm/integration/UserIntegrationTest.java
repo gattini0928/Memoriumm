@@ -1209,6 +1209,71 @@ class UserIntegrationTest {
               .isEqualTo("[]");
    }
 
+   @Test
+   void shouldSearchUsersSuccessfully() throws Exception {
+
+      FollowScenario scenario = createFollowScenario();
+
+      CreateUserDTO usernameMatch = new CreateUserDTO(
+              "Ana Souza",
+              "ana@gmail.com",
+              "silvaana",
+              "Password123#",
+              PrivacyTypes.PUBLIC
+      );
+
+      CreateUserDTO unrelatedUser = new CreateUserDTO(
+              "Pedro Costa",
+              "pedro@gmail.com",
+              "pedrocosta",
+              "Password123#",
+              PrivacyTypes.PUBLIC
+      );
+
+      createUserAndGetToken(usernameMatch);
+      createUserAndGetToken(unrelatedUser);
+
+      entityManager.flush();
+      entityManager.clear();
+
+      MvcTestResult result = mockMvc.get()
+              .uri("/users/search")
+              .param("query", "SILVA")
+              .header(
+                      "Authorization",
+                      "Bearer " + scenario.requesterToken()
+              )
+              .exchange();
+
+      assertThat(result)
+              .hasStatus(HttpStatus.OK)
+              .hasContentTypeCompatibleWith(MediaType.APPLICATION_JSON);
+
+      var body = objectMapper.readTree(
+              result.getResponse().getContentAsString()
+      );
+
+      assertThat(body.isArray()).isTrue();
+      assertThat(body.size()).isEqualTo(2);
+
+      assertThat(result).bodyJson()
+              .extractingPath("$[0].uuid")
+              .isEqualTo(scenario.recipientId().toString());
+
+      assertThat(result).bodyJson()
+              .extractingPath("$[0].username")
+              .isEqualTo("joaosilva");
+
+      assertThat(result).bodyJson()
+              .extractingPath("$[1].username")
+              .isEqualTo("silvaana");
+
+      assertThat(result).bodyJson()
+              .doesNotHavePath("$[0].password");
+
+      assertThat(result).bodyJson()
+              .doesNotHavePath("$[0].email");
+   }
 }
 
 
