@@ -3,6 +3,7 @@ import { useAuth } from "../contexts/AuthContext";
 import FollowListModal from "../components/FollowListModal";
 import CreateMemoryModal from "../components/CreateMemoryModal";
 import MemoryCard from "../components/MemoryCard";
+import ManageTagsModal from "../components/ManageTagsModal";
 
 import {
     UserRound,
@@ -19,7 +20,8 @@ import {
     FileText,
     Users,
     UserRoundCheck,
-    CircleAlert
+    CircleAlert,
+    Tags
 } from "lucide-react";
 
 import logo from "../assets/memoriumm-desktop.svg";
@@ -45,6 +47,8 @@ function Profile() {
     const [followModal, setFollowModal] = useState(null);
 
     const [createMemoryModal, setCreateMemoryModal] = useState(false);
+
+    const [manageTagsOpen, setManageTagsOpen] = useState(false);
 
     useEffect(() => {
 
@@ -241,6 +245,32 @@ function Profile() {
         Number(b.pinned) - Number(a.pinned) ||
         new Date(b.createdAt) - new Date(a.createdAt)
     );
+
+    function handleTagUpdated(updatedTag) {
+
+        setMemories(previous =>
+            previous.map(memory => ({
+                ...memory,
+                tags: (memory.tags || []).map(tag =>
+                    tag.id === updatedTag.id
+                        ? updatedTag
+                        : tag
+                )
+            }))
+        );
+    }
+
+    function handleTagDeleted(tagID) {
+
+        setMemories(previous =>
+            previous.map(memory => ({
+                ...memory,
+                tags: (memory.tags || []).filter(
+                    tag => tag.id !== tagID
+                )
+            }))
+        );
+    }
 
     return (
         <main className="profile-page">
@@ -482,6 +512,16 @@ function Profile() {
     </button>
 
 )}
+
+<button
+    type="button"
+    className="profile-manage-tags"
+    onClick={() => setManageTagsOpen(true)}
+>
+    <Tags size={18} />
+    Gerenciar tags
+</button>
+
 </section>
     <button
         type="button"
@@ -542,6 +582,14 @@ function Profile() {
             <CreateMemoryModal
                 onClose={() => setCreateMemoryModal(false)}
                 onMemoryCreated={handleMemoryCreated}
+            />
+        )}
+
+        {manageTagsOpen && (
+            <ManageTagsModal
+                onClose={() => setManageTagsOpen(false)}
+                onTagUpdated={handleTagUpdated}
+                onTagDeleted={handleTagDeleted}
             />
         )}
 

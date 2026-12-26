@@ -425,3 +425,25 @@
 .create-memory-button:active {
     transform: translateY(0);
 }
+
+.profile-manage-tags {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.8rem;
+    width: 100%;
+    padding: 1.2rem;
+    margin-top: 1rem;
+    border: 1px solid var(--color-border);
+    border-radius: 0.8rem;
+    background: transparent;
+    color: var(--color-autumn);
+    font-size: 1.4rem;
+    cursor: pointer;
+    transition: background 0.2s, border-color 0.2s;
+}
+
+.profile-manage-tags:hover {
+    background: var(--color-hover);
+    border-color: var(--color-copper);
+}
