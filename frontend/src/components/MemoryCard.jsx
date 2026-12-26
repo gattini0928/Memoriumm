@@ -18,6 +18,7 @@ import { useAuth } from "../contexts/AuthContext";
 import UpdateMemoryModal from "./UpdateMemoryModal";
 import DeleteMemoryModal from "./DeleteMemoryModal";
 import LazyImage from "./LazyImage";
+import CommentModal from "./CommentModal";
 
 const API_URL = import.meta.env.VITE_API_URL;
 
@@ -391,10 +392,16 @@ function MemoryCard({
                     {memory.autumnHypesCount}
                 </button>
 
-                <span>
+                <button
+                    type="button"
+                    className="memory-comment"
+                    onClick={() => setActiveModal("comments")}
+                    aria-label="Ver comentários"
+                    aria-haspopup="dialog"
+                >
                     <MessageCircle size={19} />
                     {memory.commentsCount}
-                </span>
+                </button>
 
                 <button 
                     type="button"
@@ -422,6 +429,20 @@ function MemoryCard({
                     memory={memory}
                     onDeleted={onDeleted}
                     onClose={() => setActiveModal(null)}
+                />
+            )}
+
+            {activeModal === "comments" && (
+                <CommentModal
+                    memory={memory}
+                    author={author}
+                    onClose={() => setActiveModal(null)}
+                    onCountChanged={count =>
+                        onUpdated({
+                            ...memory,
+                            commentsCount: count
+                        })
+                    }
                 />
             )}
 
