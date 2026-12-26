@@ -7,6 +7,7 @@ import Profile from "./pages/Profile";
 import UserProfile from "./pages/UserProfile";
 import Gallery from "./pages/Gallery";
 import Feed from "./pages/Feed";
+import Settings from "./pages/Settings";
 
 import { AuthProvider } from "./contexts/AuthProvider";
 import ProtectedRoute from "./components/ProtectedRoute";
@@ -30,7 +31,7 @@ function App() {
                             <Route path="/feed" element={<Feed />} />
                             <Route path="/gallery" element={<Gallery />} />
                             <Route path="/notifications" element={<h1>Notificações</h1>} />
-                            <Route path="/settings" element={<h1>Configurações</h1>} />
+                            <Route path="/settings" element={<Settings />} />
 
                         </Route>
                     </Route>
