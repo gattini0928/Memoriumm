@@ -80,6 +80,7 @@ class MemoryControllerTest {
                 0L,
                 false,
                 false,
+                false,
                 LocalDateTime.now(),
                 Set.of()
         );
@@ -189,6 +190,7 @@ class MemoryControllerTest {
                 0L,
                 0L,
                 0L,
+                false,
                 false,
                 false,
                 LocalDateTime.now(),
@@ -1418,6 +1420,7 @@ class MemoryControllerTest {
                 0L,
                 true,
                 false,
+                false,
                 LocalDateTime.now(),
                 Set.of()
         );
@@ -1597,6 +1600,7 @@ class MemoryControllerTest {
                 0L,
                 false,
                 true,
+                false,
                 LocalDateTime.now(),
                 Set.of()
         );
@@ -2092,5 +2096,4 @@ class MemoryControllerTest {
 
         verifyNoInteractions(service);
     }
-
 }

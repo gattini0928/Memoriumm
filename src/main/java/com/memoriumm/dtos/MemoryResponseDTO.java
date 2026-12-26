@@ -19,6 +19,7 @@ public record MemoryResponseDTO(
         long commentsCount,
         boolean liked,
         boolean autumnHyped,
+        boolean favorited,
         LocalDateTime createdAt,
         Set<TagResponseDTO> tags
 ) {

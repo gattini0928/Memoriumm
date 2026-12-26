@@ -124,7 +124,7 @@ public class MemoryService {
 
         Memory savedMemory = repository.save(memory);
 
-        return mapper.toDTO(savedMemory, userID);
+        return mapper.toDTO(savedMemory, userID, false);
     }
 
     private void registerUploadRollback(String key) {
@@ -184,7 +184,10 @@ public class MemoryService {
             throw new MemoryNotFoundException();
         }
 
-        return mapper.toDTO(memory, viewerID);
+        boolean favorited = userRepository.findFavoriteIds(viewerID)
+                .contains(memory.getUuid());
+
+        return mapper.toDTO(memory, viewerID, favorited);
     }
 
     @Transactional(readOnly = true)
@@ -221,13 +224,22 @@ public class MemoryService {
             throw new UserNotFoundException();
         }
 
+        Set<UUID> favoriteIds = userRepository.findFavoriteIds(viewerID);
+
         Set<MemoryResponseDTO> memories = new LinkedHashSet<>();
 
         for (Memory memory : repository
                 .findAllByUser_UuidOrderByCreatedAtDesc(id)) {
 
             if (MemoryAccess.canViewMemory(memory, viewerID)) {
-                memories.add(mapper.toDTO(memory, viewerID));
+
+                memories.add(
+                        mapper.toDTO(
+                                memory,
+                                viewerID,
+                                favoriteIds.contains(memory.getUuid())
+                        )
+                );
             }
         }
 
@@ -239,13 +251,19 @@ public class MemoryService {
 
         RequireOwner.requireOwner(viewerID);
 
+        Set<UUID> favoriteIds = userRepository.findFavoriteIds(viewerID);
+
         return repository.findForYouMemories(
                         viewerID,
                         PrivacyTypes.PUBLIC,
                         PrivacyTypes.PUBLIC
                 )
                 .stream()
-                .map(memory -> mapper.toDTO(memory, viewerID))
+                .map(memory -> mapper.toDTO(
+                        memory,
+                        viewerID,
+                        favoriteIds.contains(memory.getUuid())
+                ))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
@@ -254,13 +272,19 @@ public class MemoryService {
 
         RequireOwner.requireOwner(viewerID);
 
+        Set<UUID> favoriteIds = userRepository.findFavoriteIds(viewerID);
+
         return repository
                 .findAllByVisibilityAndUser_Followers_UuidOrderByCreatedAtDesc(
                         PrivacyTypes.PUBLIC,
                         viewerID
                 )
                 .stream()
-                .map(memory -> mapper.toDTO(memory, viewerID))
+                .map(memory -> mapper.toDTO(
+                        memory,
+                        viewerID,
+                        favoriteIds.contains(memory.getUuid())
+                ))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
@@ -364,7 +388,10 @@ public class MemoryService {
 
         Memory likedMemory = repository.save(memory);
 
-        return mapper.toDTO(likedMemory, userID);
+        boolean favorited = userRepository.findFavoriteIds(userID)
+                .contains(memoryID);
+
+        return mapper.toDTO(likedMemory, userID, favorited);
     }
 
     @Transactional
@@ -386,7 +413,10 @@ public class MemoryService {
 
         Memory unlikedMemory = repository.save(memory);
 
-        return mapper.toDTO(unlikedMemory, userID);
+        boolean favorited = userRepository.findFavoriteIds(userID)
+                .contains(memoryID);
+
+        return mapper.toDTO(unlikedMemory, userID, favorited);
     }
 
     @Transactional
@@ -408,7 +438,10 @@ public class MemoryService {
 
         Memory autumnHypedMemory = repository.save(memory);
 
-        return mapper.toDTO(autumnHypedMemory, userID);
+        boolean favorited = userRepository.findFavoriteIds(userID)
+                .contains(memoryID);
+
+        return mapper.toDTO(autumnHypedMemory, userID, favorited);
     }
 
     @Transactional
@@ -430,7 +463,10 @@ public class MemoryService {
 
         Memory removedAutumnHypedMemory = repository.save(memory);
 
-        return mapper.toDTO(removedAutumnHypedMemory, userID);
+        boolean favorited = userRepository.findFavoriteIds(userID)
+                .contains(memoryID);
+
+        return mapper.toDTO(removedAutumnHypedMemory, userID, favorited);
     }
 
     @Transactional
@@ -547,5 +583,4 @@ public class MemoryService {
                 ))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
     }
-
 }

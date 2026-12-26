@@ -27,7 +27,7 @@ public class MemoryMapper {
         this.tagMapper = tagMapper;
     }
 
-    public MemoryResponseDTO toDTO(Memory memory, UUID viewerID) {
+    public MemoryResponseDTO toDTO(Memory memory, UUID viewerID, boolean favorited) {
 
         return new MemoryResponseDTO(
                 memory.getUuid(),
@@ -44,6 +44,7 @@ public class MemoryMapper {
                         .anyMatch(user -> user.getUuid().equals(viewerID)),
                 memory.getAutumnHypes().stream()
                         .anyMatch(user -> user.getUuid().equals(viewerID)),
+                favorited,
                 memory.getCreatedAt(),
                 memory.getTags()
                         .stream()

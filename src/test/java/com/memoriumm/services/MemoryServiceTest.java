@@ -124,6 +124,10 @@ class MemoryServiceTest {
     }
 
     private MemoryResponseDTO createMemoryResponse() {
+        return createMemoryResponse(false);
+    }
+
+    private MemoryResponseDTO createMemoryResponse(boolean favorited) {
         return new MemoryResponseDTO(
                 memoryID,
                 null,
@@ -137,6 +141,7 @@ class MemoryServiceTest {
                 0L,
                 false,
                 false,
+                favorited,
                 LocalDateTime.now(),
                 Set.of()
         );
@@ -155,7 +160,7 @@ class MemoryServiceTest {
                     return memory;
                 });
 
-        when(mapper.toDTO(any(Memory.class), eq(userID)))
+        when(mapper.toDTO(any(Memory.class), eq(userID), eq(false)))
                 .thenReturn(response);
     }
 
@@ -260,7 +265,7 @@ class MemoryServiceTest {
         assertThat(savedMemory.getTags()).isEmpty();
 
         verify(s3Service).uploadMemoryPicture(photo);
-        verify(mapper).toDTO(savedMemory, userID);
+        verify(mapper).toDTO(savedMemory, userID, false);
         verifyNoInteractions(tagRepository);
     }
 
@@ -758,21 +763,26 @@ class MemoryServiceTest {
         memory.setUser(user);
         memory.setVisibility(PrivacyTypes.PRIVATE);
 
-        MemoryResponseDTO expected = createMemoryResponse();
+        MemoryResponseDTO expected = createMemoryResponse(true);
 
         when(repository.findById(memoryID))
                 .thenReturn(Optional.of(memory));
 
-        when(mapper.toDTO(memory, userID))
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of(memoryID));
+
+        when(mapper.toDTO(memory, userID, true))
                 .thenReturn(expected);
 
         MemoryResponseDTO result =
                 service.findMemoryByID(memoryID, userID);
 
         assertThat(result).isSameAs(expected);
+        assertThat(result.favorited()).isTrue();
 
         verify(repository).findById(memoryID);
-        verify(mapper).toDTO(memory, userID);
+        verify(userRepository).findFavoriteIds(userID);
+        verify(mapper).toDTO(memory, userID, true);
     }
 
     @Test
@@ -793,7 +803,10 @@ class MemoryServiceTest {
         when(repository.findById(memoryID))
                 .thenReturn(Optional.of(memory));
 
-        when(mapper.toDTO(memory, userID))
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of());
+
+        when(mapper.toDTO(memory, userID, false))
                 .thenReturn(expected);
 
         MemoryResponseDTO result =
@@ -801,7 +814,7 @@ class MemoryServiceTest {
 
         assertThat(result).isSameAs(expected);
 
-        verify(mapper).toDTO(memory, userID);
+        verify(mapper).toDTO(memory, userID, false);
     }
 
     @Test
@@ -823,7 +836,10 @@ class MemoryServiceTest {
         when(repository.findById(memoryID))
                 .thenReturn(Optional.of(memory));
 
-        when(mapper.toDTO(memory, userID))
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of());
+
+        when(mapper.toDTO(memory, userID, false))
                 .thenReturn(expected);
 
         MemoryResponseDTO result =
@@ -831,7 +847,7 @@ class MemoryServiceTest {
 
         assertThat(result).isSameAs(expected);
 
-        verify(mapper).toDTO(memory, userID);
+        verify(mapper).toDTO(memory, userID, false);
     }
 
     @Test
@@ -1075,10 +1091,13 @@ class MemoryServiceTest {
         when(repository.findAllByUser_UuidOrderByCreatedAtDesc(author.getUuid()))
                 .thenReturn(List.of(firstMemory, secondMemory));
 
-        when(mapper.toDTO(firstMemory, userID))
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of(memoryID));
+
+        when(mapper.toDTO(firstMemory, userID, true))
                 .thenReturn(firstResponse);
 
-        when(mapper.toDTO(secondMemory, userID))
+        when(mapper.toDTO(secondMemory, userID, false))
                 .thenReturn(secondResponse);
 
         Set<MemoryResponseDTO> result =
@@ -1087,8 +1106,9 @@ class MemoryServiceTest {
         assertThat(result)
                 .containsExactly(firstResponse, secondResponse);
 
-        verify(mapper).toDTO(firstMemory, userID);
-        verify(mapper).toDTO(secondMemory, userID);
+        verify(userRepository).findFavoriteIds(userID);
+        verify(mapper).toDTO(firstMemory, userID, true);
+        verify(mapper).toDTO(secondMemory, userID, false);
     }
 
     @Test
@@ -1114,10 +1134,13 @@ class MemoryServiceTest {
         when(repository.findAllByUser_UuidOrderByCreatedAtDesc(userID))
                 .thenReturn(List.of(publicMemory, privateMemory));
 
-        when(mapper.toDTO(publicMemory, userID))
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of());
+
+        when(mapper.toDTO(publicMemory, userID, false))
                 .thenReturn(publicResponse);
 
-        when(mapper.toDTO(privateMemory, userID))
+        when(mapper.toDTO(privateMemory, userID, false))
                 .thenReturn(privateResponse);
 
         Set<MemoryResponseDTO> result =
@@ -1153,7 +1176,10 @@ class MemoryServiceTest {
         when(repository.findAllByUser_UuidOrderByCreatedAtDesc(author.getUuid()))
                 .thenReturn(List.of(publicMemory, privateMemory));
 
-        when(mapper.toDTO(publicMemory, userID))
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of());
+
+        when(mapper.toDTO(publicMemory, userID, false))
                 .thenReturn(expected);
 
         Set<MemoryResponseDTO> result =
@@ -1161,7 +1187,7 @@ class MemoryServiceTest {
 
         assertThat(result).containsExactly(expected);
 
-        verify(mapper, never()).toDTO(privateMemory, userID);
+        verify(mapper, never()).toDTO(eq(privateMemory), eq(userID), anyBoolean());
     }
 
     @Test
@@ -1191,7 +1217,10 @@ class MemoryServiceTest {
         when(repository.findAllByUser_UuidOrderByCreatedAtDesc(author.getUuid()))
                 .thenReturn(List.of(publicMemory, privateMemory));
 
-        when(mapper.toDTO(publicMemory, userID))
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of());
+
+        when(mapper.toDTO(publicMemory, userID, false))
                 .thenReturn(expected);
 
         Set<MemoryResponseDTO> result =
@@ -1199,7 +1228,7 @@ class MemoryServiceTest {
 
         assertThat(result).containsExactly(expected);
 
-        verify(mapper, never()).toDTO(privateMemory, userID);
+        verify(mapper, never()).toDTO(eq(privateMemory), eq(userID), anyBoolean());
     }
 
     @Test
@@ -1308,10 +1337,13 @@ class MemoryServiceTest {
                 PrivacyTypes.PUBLIC
         )).thenReturn(List.of(firstMemory, secondMemory));
 
-        when(mapper.toDTO(firstMemory, userID))
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of(memoryID));
+
+        when(mapper.toDTO(firstMemory, userID, true))
                 .thenReturn(firstResponse);
 
-        when(mapper.toDTO(secondMemory, userID))
+        when(mapper.toDTO(secondMemory, userID, false))
                 .thenReturn(secondResponse);
 
         Set<MemoryResponseDTO> result =
@@ -1326,8 +1358,9 @@ class MemoryServiceTest {
                 PrivacyTypes.PUBLIC
         );
 
-        verify(mapper).toDTO(firstMemory, userID);
-        verify(mapper).toDTO(secondMemory, userID);
+        verify(userRepository).findFavoriteIds(userID);
+        verify(mapper).toDTO(firstMemory, userID, true);
+        verify(mapper).toDTO(secondMemory, userID, false);
     }
 
     @Test
@@ -1363,7 +1396,10 @@ class MemoryServiceTest {
                 PrivacyTypes.PUBLIC
         )).thenReturn(List.of(memory, memory));
 
-        when(mapper.toDTO(memory, userID))
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of());
+
+        when(mapper.toDTO(memory, userID, false))
                 .thenReturn(expected);
 
         Set<MemoryResponseDTO> result =
@@ -1371,7 +1407,7 @@ class MemoryServiceTest {
 
         assertThat(result).containsExactly(expected);
 
-        verify(mapper, times(2)).toDTO(memory, userID);
+        verify(mapper, times(2)).toDTO(memory, userID, false);
     }
 
     @Test
@@ -1413,10 +1449,13 @@ class MemoryServiceTest {
                         userID
                 )).thenReturn(List.of(firstMemory, secondMemory));
 
-        when(mapper.toDTO(firstMemory, userID))
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of(memoryID));
+
+        when(mapper.toDTO(firstMemory, userID, true))
                 .thenReturn(firstResponse);
 
-        when(mapper.toDTO(secondMemory, userID))
+        when(mapper.toDTO(secondMemory, userID, false))
                 .thenReturn(secondResponse);
 
         Set<MemoryResponseDTO> result =
@@ -1431,8 +1470,9 @@ class MemoryServiceTest {
                         userID
                 );
 
-        verify(mapper).toDTO(firstMemory, userID);
-        verify(mapper).toDTO(secondMemory, userID);
+        verify(userRepository).findFavoriteIds(userID);
+        verify(mapper).toDTO(firstMemory, userID, true);
+        verify(mapper).toDTO(secondMemory, userID, false);
     }
 
     @Test
@@ -1468,7 +1508,10 @@ class MemoryServiceTest {
                         userID
                 )).thenReturn(List.of(memory, memory));
 
-        when(mapper.toDTO(memory, userID))
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of());
+
+        when(mapper.toDTO(memory, userID, false))
                 .thenReturn(expected);
 
         Set<MemoryResponseDTO> result =
@@ -1476,7 +1519,7 @@ class MemoryServiceTest {
 
         assertThat(result).containsExactly(expected);
 
-        verify(mapper, times(2)).toDTO(memory, userID);
+        verify(mapper, times(2)).toDTO(memory, userID, false);
     }
 
     @Test
@@ -2366,7 +2409,7 @@ class MemoryServiceTest {
 
         Memory memory = createExistingMemory();
 
-        MemoryResponseDTO expected = createMemoryResponse();
+        MemoryResponseDTO expected = createMemoryResponse(true);
 
         when(repository.findById(memoryID))
                 .thenReturn(Optional.of(memory));
@@ -2374,17 +2417,22 @@ class MemoryServiceTest {
         when(repository.save(memory))
                 .thenReturn(memory);
 
-        when(mapper.toDTO(memory, userID))
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of(memoryID));
+
+        when(mapper.toDTO(memory, userID, true))
                 .thenReturn(expected);
 
         MemoryResponseDTO result =
                 service.likeMemory(userID, memoryID);
 
         assertThat(result).isSameAs(expected);
+        assertThat(result.favorited()).isTrue();
         assertThat(memory.getLikes()).containsExactly(user);
 
         verify(repository).save(memory);
-        verify(mapper).toDTO(memory, userID);
+        verify(userRepository).findFavoriteIds(userID);
+        verify(mapper).toDTO(memory, userID, true);
     }
 
     @Test
@@ -2402,7 +2450,10 @@ class MemoryServiceTest {
         when(repository.save(memory))
                 .thenReturn(memory);
 
-        when(mapper.toDTO(memory, userID))
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of());
+
+        when(mapper.toDTO(memory, userID, false))
                 .thenReturn(expected);
 
         MemoryResponseDTO result =
@@ -2503,7 +2554,7 @@ class MemoryServiceTest {
         Memory memory = createExistingMemory();
         memory.getLikes().add(user);
 
-        MemoryResponseDTO expected = createMemoryResponse();
+        MemoryResponseDTO expected = createMemoryResponse(true);
 
         when(repository.findById(memoryID))
                 .thenReturn(Optional.of(memory));
@@ -2511,17 +2562,22 @@ class MemoryServiceTest {
         when(repository.save(memory))
                 .thenReturn(memory);
 
-        when(mapper.toDTO(memory, userID))
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of(memoryID));
+
+        when(mapper.toDTO(memory, userID, true))
                 .thenReturn(expected);
 
         MemoryResponseDTO result =
                 service.unlikeMemory(userID, memoryID);
 
         assertThat(result).isSameAs(expected);
+        assertThat(result.favorited()).isTrue();
         assertThat(memory.getLikes()).isEmpty();
 
         verify(repository).save(memory);
-        verify(mapper).toDTO(memory, userID);
+        verify(userRepository).findFavoriteIds(userID);
+        verify(mapper).toDTO(memory, userID, true);
     }
 
     @Test
@@ -2538,7 +2594,10 @@ class MemoryServiceTest {
         when(repository.save(memory))
                 .thenReturn(memory);
 
-        when(mapper.toDTO(memory, userID))
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of());
+
+        when(mapper.toDTO(memory, userID, false))
                 .thenReturn(expected);
 
         MemoryResponseDTO result =
@@ -2569,7 +2628,10 @@ class MemoryServiceTest {
         when(repository.save(memory))
                 .thenReturn(memory);
 
-        when(mapper.toDTO(memory, userID))
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of());
+
+        when(mapper.toDTO(memory, userID, false))
                 .thenReturn(expected);
 
         MemoryResponseDTO result =
@@ -2674,7 +2736,7 @@ class MemoryServiceTest {
 
         Memory memory = createExistingMemory();
 
-        MemoryResponseDTO expected = createMemoryResponse();
+        MemoryResponseDTO expected = createMemoryResponse(true);
 
         when(repository.findById(memoryID))
                 .thenReturn(Optional.of(memory));
@@ -2682,18 +2744,23 @@ class MemoryServiceTest {
         when(repository.save(memory))
                 .thenReturn(memory);
 
-        when(mapper.toDTO(memory, userID))
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of(memoryID));
+
+        when(mapper.toDTO(memory, userID, true))
                 .thenReturn(expected);
 
         MemoryResponseDTO result =
                 service.autumnHypeMemory(userID, memoryID);
 
         assertThat(result).isSameAs(expected);
+        assertThat(result.favorited()).isTrue();
         assertThat(memory.getAutumnHypes()).containsExactly(user);
         assertThat(memory.getLikes()).isEmpty();
 
         verify(repository).save(memory);
-        verify(mapper).toDTO(memory, userID);
+        verify(userRepository).findFavoriteIds(userID);
+        verify(mapper).toDTO(memory, userID, true);
     }
 
     @Test
@@ -2711,7 +2778,10 @@ class MemoryServiceTest {
         when(repository.save(memory))
                 .thenReturn(memory);
 
-        when(mapper.toDTO(memory, userID))
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of());
+
+        when(mapper.toDTO(memory, userID, false))
                 .thenReturn(expected);
 
         MemoryResponseDTO result =
@@ -2813,7 +2883,7 @@ class MemoryServiceTest {
         memory.getAutumnHypes().add(user);
         memory.getLikes().add(user);
 
-        MemoryResponseDTO expected = createMemoryResponse();
+        MemoryResponseDTO expected = createMemoryResponse(true);
 
         when(repository.findById(memoryID))
                 .thenReturn(Optional.of(memory));
@@ -2821,18 +2891,23 @@ class MemoryServiceTest {
         when(repository.save(memory))
                 .thenReturn(memory);
 
-        when(mapper.toDTO(memory, userID))
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of(memoryID));
+
+        when(mapper.toDTO(memory, userID, true))
                 .thenReturn(expected);
 
         MemoryResponseDTO result =
                 service.undoAutumnHypeMemory(userID, memoryID);
 
         assertThat(result).isSameAs(expected);
+        assertThat(result.favorited()).isTrue();
         assertThat(memory.getAutumnHypes()).isEmpty();
         assertThat(memory.getLikes()).containsExactly(user);
 
         verify(repository).save(memory);
-        verify(mapper).toDTO(memory, userID);
+        verify(userRepository).findFavoriteIds(userID);
+        verify(mapper).toDTO(memory, userID, true);
     }
 
     @Test
@@ -2849,7 +2924,10 @@ class MemoryServiceTest {
         when(repository.save(memory))
                 .thenReturn(memory);
 
-        when(mapper.toDTO(memory, userID))
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of());
+
+        when(mapper.toDTO(memory, userID, false))
                 .thenReturn(expected);
 
         MemoryResponseDTO result =
@@ -2880,7 +2958,10 @@ class MemoryServiceTest {
         when(repository.save(memory))
                 .thenReturn(memory);
 
-        when(mapper.toDTO(memory, userID))
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of());
+
+        when(mapper.toDTO(memory, userID, false))
                 .thenReturn(expected);
 
         MemoryResponseDTO result =
