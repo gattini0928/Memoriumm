@@ -30,6 +30,8 @@ function MemoryCard({
 
     const { user, token, logout } = useAuth();
 
+    const [interacting, setInteracting] = useState(false);
+
     const [menuOpen, setMenuOpen] = useState(false);
     const [activeModal, setActiveModal] = useState(null);
     const [pinning, setPinning] = useState(false);
@@ -106,6 +108,137 @@ function MemoryCard({
             setError("Não foi possível alterar a fixação da memória.");
         } finally {
             setPinning(false);
+        }
+    }
+
+    async function toggleLike() {
+
+        if (interacting) return;
+
+        setInteracting(true);
+        setError("");
+
+        const action = memory.liked ? "unlike" : "like";
+
+        try {
+            const response = await fetch(
+                `${API_URL}/memories/${action}/${memory.uuid}`,
+                {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${token}`
+                    }
+                }
+            );
+
+            if (response.status === 401) {
+                logout();
+                return;
+            }
+
+            if (!response.ok) {
+                throw new Error();
+            }
+
+            const data = await response.json();
+
+            onUpdated({
+                ...memory,
+                liked: data.liked,
+                likesCount: data.likesCount
+            });
+
+        } catch {
+            setError("Não foi possível atualizar a curtida.");
+        } finally {
+            setInteracting(false);
+        }
+    }
+
+    async function toggleAutumnHype() {
+
+        if (interacting) return;
+
+        setInteracting(true);
+        setError("");
+
+        const action = memory.autumnHyped ? "undo-hype" : "autumn-hype";
+
+        try {
+            const response = await fetch(
+                `${API_URL}/memories/${action}/${memory.uuid}`,
+                {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${token}`
+                    }
+                }
+            );
+
+            if (response.status === 401) {
+                logout();
+                return;
+            }
+
+            if (!response.ok) {
+                throw new Error();
+            }
+
+            const data = await response.json();
+
+            onUpdated({
+                ...memory,
+                autumnHyped: data.autumnHyped,
+                autumnHypesCount: data.autumnHypesCount
+            });
+
+        } catch {
+            setError("Não foi possível atualizar o hype.");
+        } finally {
+            setInteracting(false);
+        }
+    }
+
+        async function toggleFavorite() {
+
+        if (interacting) return;
+
+        setInteracting(true);
+        setError("");
+
+        const action = memory.favorited ? "unfavorite" : "favorite";
+
+        try {
+            const response = await fetch(
+                `${API_URL}/memories/${action}/${memory.uuid}`,
+                {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${token}`
+                    }
+                }
+            );
+
+            if (response.status === 401) {
+                logout();
+                return;
+            }
+
+            if (!response.ok) {
+                throw new Error();
+            }
+
+            const data = await response.json();
+
+            onUpdated({
+                ...memory,
+                favorited: data.favorited,
+            });
+
+        } catch {
+            setError("Não foi possível favoritar a memória.");
+        } finally {
+            setInteracting(false);
         }
     }
 
@@ -230,25 +363,49 @@ function MemoryCard({
             </div>
 
             <footer className="memory-actions">
-
-                <span className={memory.liked ? "active" : ""}>
-                    <Heart size={19} />
+                
+                <button
+                    type="button"
+                    className={`memory-like ${memory.liked ? "active" : ""}`}
+                    onClick={toggleLike}
+                    disabled={interacting}
+                    aria-pressed={memory.liked}
+                >
+                    <Heart
+                        size={19}
+                        fill={memory.liked ? "currentColor" : "none"}
+                    />
                     {memory.likesCount}
-                </span>
+                </button>
 
-                <span className={memory.autumnHyped ? "active" : ""}>
-                    <Leaf size={19} />
+                <button 
+                    type="button"
+                    className={`memory-hype ${memory.autumnHyped ? "active" : ""}`}
+                    onClick={toggleAutumnHype}
+                    disabled={interacting}
+                    aria-pressed={memory.autumnHyped}
+                    >
+                    <Leaf size={19} 
+                        fill={memory.autumnHyped ? "currentColor" : "none"}
+                    />
                     {memory.autumnHypesCount}
-                </span>
+                </button>
 
                 <span>
                     <MessageCircle size={19} />
                     {memory.commentsCount}
                 </span>
 
-                <span className={memory.favorited ? "active" : ""}>
-                    <Bookmark size={19} />
-                </span>
+                <button 
+                    type="button"
+                    className={`memory-favorite ${memory.favorited ? "active" : ""}`}
+                    onClick={toggleFavorite}
+                    disabled={interacting}
+                    aria-pressed={memory.favorited}>
+                    <Bookmark size={19}
+                    fill={memory.favorited ? "currentColor" : "none"} 
+                    />
+                </button>
 
             </footer>
 

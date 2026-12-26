@@ -182,3 +182,37 @@
     color: var(--color-brand-red);
     border-top: 1px solid var(--color-border);
 }
+
+.memory-actions button {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    background: transparent;
+    border: none;
+    color: var(--color-text-muted);
+    font-size: 1.3rem;
+    cursor: pointer;
+    transition: color 0.2s ease, transform 0.2s ease;
+}
+
+.memory-actions .memory-like:hover,
+.memory-actions .memory-like.active {
+    color: #E05252;
+}
+
+.memory-actions .memory-hype:hover,
+.memory-actions .memory-hype.active {
+    color: var(--color-brand-orange);
+}
+
+.memory-actions .memory-comment:hover,
+.memory-actions .memory-favorite:hover,
+.memory-actions .memory-favorite.active {
+    color: #C4A05A;
+}
+
+.memory-actions button:disabled {
+    opacity: 0.6;
+    cursor: wait;
+    transform: none;
+}

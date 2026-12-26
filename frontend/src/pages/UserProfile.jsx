@@ -145,6 +145,16 @@ function VisitedProfile({ userID }) {
         new Date(b.createdAt) - new Date(a.createdAt)
     );
 
+    function handleMemoryUpdated(updatedMemory) {
+        setMemories(previous =>
+            previous.map(memory =>
+                memory.uuid === updatedMemory.uuid
+                    ? updatedMemory
+                    : memory
+            )
+        );
+    }
+
     return (
         <main className="profile-page">
 
@@ -252,6 +262,7 @@ function VisitedProfile({ userID }) {
                             key={memory.uuid}
                             memory={memory}
                             author={profile}
+                            onUpdated={handleMemoryUpdated}
                         />
                     ))
                 )}
