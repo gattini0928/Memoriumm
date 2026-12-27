@@ -3,6 +3,7 @@ package com.memoriumm.services;
 import com.memoriumm.dtos.*;
 import com.memoriumm.entities.FollowRequest;
 import com.memoriumm.entities.User;
+import com.memoriumm.enums.EmailTokenType;
 import com.memoriumm.enums.PrivacyTypes;
 import com.memoriumm.exception.*;
 import com.memoriumm.mappers.UserMapper;
@@ -13,6 +14,9 @@ import com.memoriumm.validators.EmailValidator;
 import com.memoriumm.validators.NameValidator;
 import com.memoriumm.validators.PasswordValidator;
 import com.memoriumm.validators.UsernameValidator;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Limit;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.http.HttpStatus;
@@ -25,7 +29,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.security.oauth2.jwt.*;
-
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import com.memoriumm.entities.Memory;
+import com.memoriumm.repositories.MemoryRepository;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 
@@ -40,16 +47,30 @@ public class UserService {
     private final S3Service s3Service;
     private final JwtEncoder jwtEncoder;
     private final FollowRequestRepository followRequestRepository;
+    private final EmailService emailService;
+    private final EmailTokenService emailTokenService;
+    @Value("${app.frontend-url}")
+    private String frontendUrl;
+    private static final Logger logger =
+            LoggerFactory.getLogger(UserService.class);
+    private final MemoryRepository memoryRepository;
 
     public UserService(UserRepository repository, PasswordEncoder passwordEncoder,
                        UserMapper mapper, S3Service s3Service, JwtEncoder jwtEncoder,
-                        FollowRequestRepository followRequestRepository) {
+                       FollowRequestRepository followRequestRepository,
+                       EmailService emailService,
+                       EmailTokenService emailTokenService,
+                       MemoryRepository memoryRepository) {
         this.repository = repository;
         this.passwordEncoder = passwordEncoder;
         this.mapper = mapper;
         this.s3Service = s3Service;
         this.jwtEncoder = jwtEncoder;
         this.followRequestRepository = followRequestRepository;
+        this.emailService = emailService;
+        this.emailTokenService = emailTokenService;
+        this.memoryRepository = memoryRepository;
+
     }
 
     @Transactional
@@ -87,6 +108,8 @@ public class UserService {
 
         User savedUser = repository.save(user);
 
+        sendVerificationEmail(savedUser);
+
         return mapper.toDTO(savedUser);
     }
 
@@ -105,6 +128,10 @@ public class UserService {
             );
         }
 
+        if (!user.isEmailVerified()) {
+            throw new EmailNotVerifiedException();
+        }
+
         Instant now = Instant.now();
 
         JwtClaimsSet claims = JwtClaimsSet.builder()
@@ -121,7 +148,6 @@ public class UserService {
 
         return new LoginResponseDTO(accessToken, "Bearer");
     }
-
 
     public UserResponseDTO findUserById(UUID id) {
         User user = repository.findById(id)
@@ -346,17 +372,6 @@ public class UserService {
             user.setName(dto.name());
         }
 
-        if (dto.email() != null
-                && !dto.email().equals(user.getEmail())) {
-
-            if (repository.existsByEmail(dto.email())) {
-                throw new EmailAlreadyExistsException();
-            }
-
-            EmailValidator.validateEmail(dto.email());
-            user.setEmail(dto.email());
-        }
-
         if (dto.username() != null
                 && !dto.username().equals(user.getUsername())) {
 
@@ -382,17 +397,20 @@ public class UserService {
         return mapper.toDTO(userUpdated);
     }
 
+    @Transactional
     public void updatePassword(
             UUID id,
             String currentPassword,
             String newPassword
     ) {
-
         RequireOwner.requireOwner(id);
-        User user = repository.findById(id)
+
+        User user = repository.findUserForUpdate(id)
                 .orElseThrow(UserNotFoundException::new);
 
-        if (!passwordEncoder.matches(currentPassword, user.getPassword())) {
+        if (!passwordEncoder.matches(
+                currentPassword, user.getPassword()
+        )) {
             throw new InvalidPasswordException();
         }
 
@@ -400,7 +418,16 @@ public class UserService {
 
         user.setPassword(passwordEncoder.encode(newPassword));
 
+        emailTokenService.invalidateSensitiveTokens(id);
+
         repository.save(user);
+
+        String email = user.getEmail();
+        String name = user.getName();
+
+        sendEmailAfterCommit(() ->
+                emailService.sendPasswordChangedEmail(email, name)
+        );
     }
 
     public void updateProfilePicture(UUID id, MultipartFile photo) {
@@ -416,6 +443,226 @@ public class UserService {
 
         repository.save(user);
     }
+
+    @Transactional
+    public void verifyEmail(String token) {
+
+        User user = emailTokenService.consumeToken(
+                token, EmailTokenType.EMAIL_VERIFICATION
+        );
+
+        user.setEmailVerified(true);
+
+        repository.save(user);
+    }
+
+    private void sendVerificationEmail(User user) {
+
+        String token = emailTokenService.createToken(
+                user,
+                EmailTokenType.EMAIL_VERIFICATION
+        );
+
+        String actionUrl = frontendUrl + "/verify-email?token=" + token;
+
+        String email = user.getEmail();
+        String name = user.getName();
+
+        sendEmailAfterCommit(() ->
+                emailService.sendVerificationEmail(email, name, actionUrl)
+        );
+    }
+
+    @Transactional
+    public void sendVerificationEmail(String email) {
+
+        repository.findByEmailOrUsername(email, email)
+                .filter(user -> user.getEmail().equals(email))
+                .filter(user -> !user.isEmailVerified())
+                .ifPresent(this::sendVerificationEmail);
+    }
+
+    @Transactional
+    public void requestPasswordReset(String email) {
+
+        repository.findByEmailOrUsername(email, email)
+                .filter(user -> user.getEmail().equals(email))
+                .filter(User::isEmailVerified)
+                .ifPresent(user -> {
+
+                    String token = emailTokenService.createToken(
+                            user,
+                            EmailTokenType.PASSWORD_RESET
+                    );
+
+                    String actionUrl = frontendUrl
+                            + "/reset-password?token=" + token;
+
+                    String recipient = user.getEmail();
+                    String name = user.getName();
+
+                    sendEmailAfterCommit(() ->
+                            emailService.sendPasswordResetEmail(
+                                    recipient, name, actionUrl
+                            )
+                    );
+                });
+    }
+
+    @Transactional
+    public void resetPassword(String token, String newPassword) {
+
+        PasswordValidator.validatePassword(newPassword);
+
+        User user = emailTokenService.consumeToken(
+                token,
+                EmailTokenType.PASSWORD_RESET
+        );
+
+        if (!user.isEmailVerified()) {
+            throw new InvalidEmailTokenException();
+        }
+
+        user.setPassword(passwordEncoder.encode(newPassword));
+
+        emailTokenService.invalidateSensitiveTokens(user.getUuid());
+
+        repository.save(user);
+
+        String email = user.getEmail();
+        String name = user.getName();
+
+        sendEmailAfterCommit(() ->
+                emailService.sendPasswordChangedEmail(email, name)
+        );
+    }
+
+    @Transactional
+    public void requestAccountDeletion(
+            UUID id,
+            String currentPassword
+    ) {
+        RequireOwner.requireOwner(id);
+
+        User user = repository.findUserForUpdate(id)
+                .orElseThrow(UserNotFoundException::new);
+
+        if (!passwordEncoder.matches(
+                currentPassword, user.getPassword()
+        )) {
+            throw new InvalidPasswordException();
+        }
+
+        if (!user.isEmailVerified()) {
+            throw new EmailNotVerifiedException();
+        }
+
+        String token = emailTokenService.createToken(
+                user,
+                EmailTokenType.ACCOUNT_DELETION
+        );
+
+        String actionUrl = frontendUrl
+                + "/delete-account?token=" + token;
+
+        String email = user.getEmail();
+        String name = user.getName();
+
+        sendEmailAfterCommit(() ->
+                emailService.sendAccountDeletionEmail(
+                        email, name, actionUrl
+                )
+        );
+    }
+
+    @Transactional
+    public void confirmAccountDeletion(UUID id, String token) {
+
+        RequireOwner.requireOwner(id);
+
+        User user = emailTokenService.consumeToken(
+                token,
+                EmailTokenType.ACCOUNT_DELETION
+        );
+
+        if (!user.getUuid().equals(id)) {
+            throw new InvalidEmailTokenException();
+        }
+
+        String email = user.getEmail();
+        String name = user.getName();
+
+        emailTokenService.deleteAllUserTokens(id);
+
+        delete(id);
+
+        sendEmailAfterCommit(() ->
+                emailService.sendAccountDeletedEmail(email, name)
+        );
+    }
+
+    private void sendEmailAfterCommit(Runnable sendEmail) {
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        try {
+                            sendEmail.run();
+                        } catch (RuntimeException ex) {
+                            logger.warn(
+                                    "Falha ao enviar e-mail: {}",
+                                    ex.getClass().getSimpleName()
+                            );
+                        }
+                    }
+                }
+        );
+    }
+
+    private void delete(UUID id) {
+
+        User user = repository.findUserForUpdate(id)
+                .orElseThrow(UserNotFoundException::new);
+
+        Set<String> pictures = new HashSet<>();
+
+        if (user.getProfilePicture() != null
+                && !user.getProfilePicture().isBlank()) {
+            pictures.add(user.getProfilePicture());
+        }
+
+        List<Memory> memories =
+                memoryRepository.findAllByUser_UuidOrderByCreatedAtDesc(id);
+
+        for (Memory memory : memories) {
+            if (memory.getPhoto() != null
+                    && !memory.getPhoto().isBlank()) {
+                pictures.add(memory.getPhoto());
+            }
+        }
+
+        memoryRepository.deleteAll(memories);
+        memoryRepository.flush();
+
+        repository.delete(user);
+
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+
+                    @Override
+                    public void afterCommit() {
+                        for (String picture : pictures) {
+                            try {
+                                s3Service.deletePicture(picture);
+                            } catch (RuntimeException ex) {
+                                logger.error(
+                                        "Falha ao excluir imagem do S3: {}",
+                                        picture, ex
+                                );
+                            }
+                        }
+                    }
+                }
+        );
+    }
 }
-
-

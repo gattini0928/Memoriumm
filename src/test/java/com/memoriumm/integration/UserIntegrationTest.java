@@ -5,6 +5,7 @@ import com.memoriumm.dtos.UpdatePasswordDTO;
 import com.memoriumm.dtos.UpdateProfileDTO;
 import com.memoriumm.entities.User;
 import com.memoriumm.repositories.UserRepository;
+import com.memoriumm.services.EmailService;
 import com.memoriumm.services.S3Service;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,7 +37,7 @@ import jakarta.persistence.EntityManager;
 
 import static org.mockito.Mockito.*;
 
-@SpringBootTest
+@SpringBootTest(properties = "app.frontend-url=http://localhost:5173")
 @AutoConfigureMockMvc
 @Testcontainers
 @Transactional
@@ -64,6 +65,9 @@ class UserIntegrationTest {
 
    @MockitoBean
    private S3Service s3Service;
+
+   @MockitoBean
+   private EmailService emailService;
 
    @Test
    void contextLoads() {
@@ -165,6 +169,16 @@ class UserIntegrationTest {
 
       assertThat(repository.existsByUsername(dto.username()))
               .isTrue();
+
+      entityManager.flush();
+      entityManager.clear();
+
+      User savedUser = repository.findByEmailOrUsername(
+              dto.email(),
+              dto.username()
+      ).orElseThrow();
+
+      assertThat(savedUser.isEmailVerified()).isFalse();
    }
 
    @Test
@@ -252,6 +266,8 @@ class UserIntegrationTest {
       assertThat(signupResult)
               .hasStatus(HttpStatus.CREATED);
 
+      markEmailVerified(userDTO);
+
       LoginRequestDTO loginDTO = new LoginRequestDTO(
               userDTO.email(),
               userDTO.password()
@@ -314,6 +330,8 @@ class UserIntegrationTest {
       assertThat(signupResult)
               .hasStatus(HttpStatus.CREATED);
 
+      markEmailVerified(userDTO);
+
       LoginRequestDTO loginDTO = new LoginRequestDTO(
               userDTO.email(),
               "WrongPassword123#"
@@ -365,6 +383,19 @@ class UserIntegrationTest {
               .isEqualTo(userDTO.username());
    }
 
+   // Fixture para testes de login e rotas autenticadas.
+   // O fluxo de confirmação de e-mail terá testes próprios.
+   private void markEmailVerified(CreateUserDTO userDTO) {
+      User user = repository.findByEmailOrUsername(
+              userDTO.email(),
+              userDTO.username()
+      ).orElseThrow();
+
+      user.setEmailVerified(true);
+      repository.saveAndFlush(user);
+      entityManager.clear();
+   }
+
    private String createUserAndGetToken(CreateUserDTO userDTO) throws Exception {
 
       MvcTestResult signupResult = mockMvc.post()
@@ -374,6 +405,8 @@ class UserIntegrationTest {
               .exchange();
 
       assertThat(signupResult).hasStatus(HttpStatus.CREATED);
+
+      markEmailVerified(userDTO);
 
       LoginRequestDTO loginDTO = new LoginRequestDTO(
               userDTO.email(),
@@ -471,7 +504,7 @@ class UserIntegrationTest {
 
       UpdateProfileDTO updateDTO = new UpdateProfileDTO(
               "Maria Souza",
-              "mariasouza@gmail.com",
+              null,
               "mariasouza",
               "Minha nova biografia",
               PrivacyTypes.PRIVATE
@@ -487,8 +520,11 @@ class UserIntegrationTest {
       assertThat(result)
               .hasStatus(HttpStatus.OK);
 
+      entityManager.flush();
+      entityManager.clear();
+
       User updatedUser = repository.findByEmailOrUsername(
-              updateDTO.email(),
+              userDTO.email(),
               updateDTO.username()
       ).orElseThrow();
 
@@ -496,7 +532,7 @@ class UserIntegrationTest {
               .isEqualTo(updateDTO.name());
 
       assertThat(updatedUser.getEmail())
-              .isEqualTo(updateDTO.email());
+              .isEqualTo(userDTO.email());
 
       assertThat(updatedUser.getUsername())
               .isEqualTo(updateDTO.username());
@@ -509,7 +545,7 @@ class UserIntegrationTest {
    }
 
    @Test
-   void shouldRejectUpdateProfileWhenEmailAlreadyExists() throws Exception {
+   void shouldIgnoreEmailChangeThroughProfileUpdate() throws Exception {
 
       CreateUserDTO userDTO = new CreateUserDTO(
               "Maria Silva",
@@ -547,7 +583,10 @@ class UserIntegrationTest {
               .exchange();
 
       assertThat(result)
-              .hasStatus(HttpStatus.CONFLICT);
+              .hasStatus(HttpStatus.OK);
+
+      entityManager.flush();
+      entityManager.clear();
 
       User user = repository.findByEmailOrUsername(
               userDTO.email(),
@@ -556,6 +595,15 @@ class UserIntegrationTest {
 
       assertThat(user.getEmail())
               .isEqualTo(userDTO.email());
+      assertThat(user.isEmailVerified()).isTrue();
+
+      User secondUser = repository.findByEmailOrUsername(
+              secondUserDTO.email(),
+              secondUserDTO.username()
+      ).orElseThrow();
+
+      assertThat(secondUser.getEmail())
+              .isEqualTo(secondUserDTO.email());
    }
 
    @Test
@@ -1275,5 +1323,3 @@ class UserIntegrationTest {
               .doesNotHavePath("$[0].email");
    }
 }
-
-

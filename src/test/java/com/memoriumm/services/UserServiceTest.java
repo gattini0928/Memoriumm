@@ -2,11 +2,14 @@ package com.memoriumm.services;
 
 import com.memoriumm.dtos.*;
 import com.memoriumm.entities.FollowRequest;
+import com.memoriumm.entities.Memory;
 import com.memoriumm.entities.User;
+import com.memoriumm.enums.EmailTokenType;
 import com.memoriumm.enums.PrivacyTypes;
 import com.memoriumm.exception.*;
 import com.memoriumm.mappers.UserMapper;
 import com.memoriumm.repositories.FollowRequestRepository;
+import com.memoriumm.repositories.MemoryRepository;
 import com.memoriumm.repositories.UserRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -26,6 +29,9 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -64,12 +70,57 @@ class UserServiceTest {
     @Mock
     private JwtEncoder jwtEncoder;
 
+    @Mock
+    private MemoryRepository memoryRepository;
+
+    @Mock
+    private EmailService emailService;
+
+    @Mock
+    private EmailTokenService emailTokenService;
+
     @InjectMocks
     private UserService service;
 
     @AfterEach
     void clearSecurityContext() {
         SecurityContextHolder.clearContext();
+
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    // Em testes unitários, @InjectMocks não cria o proxy transacional do Spring.
+    // Preparamos a sincronização e executamos explicitamente o callback após commit.
+    private void prepareTransactionSynchronization() {
+        TransactionSynchronizationManager.initSynchronization();
+    }
+
+    private void simulateAfterCommit() {
+        TransactionSynchronizationManager.getSynchronizations()
+                .forEach(TransactionSynchronization::afterCommit);
+    }
+
+    private void prepareSuccessfulSignup(String password) {
+        prepareTransactionSynchronization();
+        ReflectionTestUtils.setField(
+                service, "frontendUrl", "http://localhost:5173"
+        );
+
+        when(passwordEncoder.encode(password))
+                .thenReturn("encodedPassword");
+
+        when(repository.save(any(User.class)))
+                .thenAnswer(invocation -> {
+                    User user = invocation.getArgument(0);
+                    user.setUuid(UUID.randomUUID());
+                    return user;
+                });
+
+        when(emailTokenService.createToken(
+                any(User.class), eq(EmailTokenType.EMAIL_VERIFICATION)
+        )).thenReturn("verification-token");
     }
 
     private void authenticateUser(UUID uuid) {
@@ -110,11 +161,7 @@ class UserServiceTest {
         UserResponseDTO expectedDTO =
                 mock(UserResponseDTO.class);
 
-        when(passwordEncoder.encode(password))
-                .thenReturn("encodedPassword");
-
-        when(repository.save(any(User.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+        prepareSuccessfulSignup(password);
 
         when(mapper.toDTO(any(User.class)))
                 .thenReturn(expectedDTO);
@@ -124,7 +171,23 @@ class UserServiceTest {
 
         assertThat(userResponseDTO).isEqualTo(expectedDTO);
 
-        verify(repository).save(any(User.class));
+        verify(repository).save(argThat(user ->
+                !user.isEmailVerified()
+                        && "encodedPassword".equals(user.getPassword())
+        ));
+
+        verify(emailTokenService).createToken(
+                any(User.class), eq(EmailTokenType.EMAIL_VERIFICATION)
+        );
+
+        verifyNoInteractions(emailService);
+
+        simulateAfterCommit();
+
+        verify(emailService).sendVerificationEmail(
+                email, name,
+                "http://localhost:5173/verify-email?token=verification-token"
+        );
     }
     @Test
     void shouldRaiseEmailAlreadyExistsException() {
@@ -228,11 +291,26 @@ class UserServiceTest {
         String username = "gattini0928";
         String password = "Password0928$";
 
+        prepareSuccessfulSignup(password);
+
         service.create(name, email, username, password, null);
 
         verify(repository).save(argThat(user ->
                 user.getPrivacy() == PrivacyTypes.PUBLIC
+                        && !user.isEmailVerified()
         ));
+
+        verify(emailTokenService).createToken(
+                any(User.class), eq(EmailTokenType.EMAIL_VERIFICATION)
+        );
+        verifyNoInteractions(emailService);
+
+        simulateAfterCommit();
+
+        verify(emailService).sendVerificationEmail(
+                email, name,
+                "http://localhost:5173/verify-email?token=verification-token"
+        );
 
     }
 
@@ -245,6 +323,7 @@ class UserServiceTest {
         User user = new User();
         user.setUuid(UUID.randomUUID());
         user.setPassword("encodedPassword");
+        user.setEmailVerified(true);
 
         when(repository.findByEmailOrUsername(email, email))
                 .thenReturn(Optional.of(user));
@@ -317,6 +396,7 @@ class UserServiceTest {
         User user = new User();
         user.setUuid(UUID.randomUUID());
         user.setPassword("encodedPassword");
+        user.setEmailVerified(true);
 
         when(repository.findByEmailOrUsername(email, email))
                 .thenReturn(Optional.of(user));
@@ -367,15 +447,16 @@ class UserServiceTest {
 
         User user = new User();
         user.setUuid(UUID.randomUUID());
+        user.setEmail("original@example.com");
+        user.setEmailVerified(true);
 
         String name = "Gabriel Gattini";
-        String email = "teste@example.com";
         String username = "gattini0928";
         String bio = "Desenvolvedor de Software";
         PrivacyTypes privacy = PrivacyTypes.PRIVATE;
 
         UpdateProfileDTO updateProfileDTO =
-                new UpdateProfileDTO(name, email, username, bio, privacy);
+                new UpdateProfileDTO(name, null, username, bio, privacy);
 
 
         authenticateUser(user.getUuid());
@@ -386,7 +467,8 @@ class UserServiceTest {
         service.updateProfile(user.getUuid(), updateProfileDTO);
 
         assertThat(user.getName()).isEqualTo(name);
-        assertThat(user.getEmail()).isEqualTo(email);
+        assertThat(user.getEmail()).isEqualTo("original@example.com");
+        assertThat(user.isEmailVerified()).isTrue();
         assertThat(user.getUsername()).isEqualTo(username);
         assertThat(user.getBio()).isEqualTo(bio);
         assertThat(user.getPrivacy()).isEqualTo(privacy);
@@ -420,10 +502,13 @@ class UserServiceTest {
     }
 
     @Test
-    void shouldRejectUpdateProfileEmailAlreadyExists() {
+    void shouldIgnoreEmailChangeThroughProfileUpdate() {
 
         User user = new User();
         UUID uuid = UUID.randomUUID();
+        user.setUuid(uuid);
+        user.setEmail("original@example.com");
+        user.setEmailVerified(true);
 
         String name = "Gabriel Gattini";
         String email = "teste@example.com";
@@ -439,13 +524,17 @@ class UserServiceTest {
         when(repository.findById(uuid))
                 .thenReturn(Optional.of(user));
 
-        when(repository.existsByEmail(email))
-                .thenReturn(true);
+        service.updateProfile(uuid, updateProfileDTO);
 
-        assertThatThrownBy(() ->
-                service.updateProfile(uuid, updateProfileDTO)
-        ).isInstanceOf(EmailAlreadyExistsException.class)
-                .hasMessageContaining("já está cadastrado");
+        assertThat(user.getEmail()).isEqualTo("original@example.com");
+        assertThat(user.isEmailVerified()).isTrue();
+        assertThat(user.getName()).isEqualTo(name);
+        assertThat(user.getUsername()).isEqualTo(username);
+        assertThat(user.getBio()).isEqualTo(bio);
+        assertThat(user.getPrivacy()).isEqualTo(privacy);
+
+        verify(repository, never()).existsByEmail(anyString());
+        verify(repository).save(user);
     }
 
     @Test
@@ -587,10 +676,13 @@ class UserServiceTest {
         User user = new User();
         user.setUuid(uuid);
         user.setPassword("encodedOldPassword");
+        user.setName("Gabriel Gattini");
+        user.setEmail("teste@example.com");
+        user.setEmailVerified(true);
 
         authenticateUser(uuid);
 
-        when(repository.findById(uuid))
+        when(repository.findUserForUpdate(uuid))
                 .thenReturn(Optional.of(user));
 
         when(passwordEncoder.matches(currentPassword, user.getPassword()))
@@ -599,12 +691,22 @@ class UserServiceTest {
         when(passwordEncoder.encode(newPassword))
                 .thenReturn("encodedNewPassword");
 
+        prepareTransactionSynchronization();
+
         service.updatePassword(uuid, currentPassword, newPassword);
 
         assertThat(user.getPassword())
                 .isEqualTo("encodedNewPassword");
 
         verify(repository).save(user);
+        verify(emailTokenService).invalidateSensitiveTokens(uuid);
+        verifyNoInteractions(emailService);
+
+        simulateAfterCommit();
+
+        verify(emailService).sendPasswordChangedEmail(
+                user.getEmail(), user.getName()
+        );
     }
 
     @Test
@@ -614,7 +716,7 @@ class UserServiceTest {
 
         authenticateUser(uuid);
 
-        when(repository.findById(uuid))
+        when(repository.findUserForUpdate(uuid))
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() ->
@@ -624,6 +726,7 @@ class UserServiceTest {
         ).isInstanceOf(UserNotFoundException.class);
 
         verify(repository, never()).save(any(User.class));
+        verifyNoInteractions(emailTokenService, emailService);
     }
 
     @Test
@@ -640,7 +743,7 @@ class UserServiceTest {
 
         authenticateUser(uuid);
 
-        when(repository.findById(uuid))
+        when(repository.findUserForUpdate(uuid))
                 .thenReturn(Optional.of(user));
 
         when(passwordEncoder.matches(currentPassword, user.getPassword()))
@@ -654,6 +757,7 @@ class UserServiceTest {
                 .isEqualTo("encodedOldPassword");
 
         verify(repository, never()).save(any(User.class));
+        verifyNoInteractions(emailTokenService, emailService);
     }
 
     @Test
@@ -670,7 +774,7 @@ class UserServiceTest {
 
         authenticateUser(uuid);
 
-        when(repository.findById(uuid))
+        when(repository.findUserForUpdate(uuid))
                 .thenReturn(Optional.of(user));
 
         when(passwordEncoder.matches(currentPassword, user.getPassword()))
@@ -684,6 +788,7 @@ class UserServiceTest {
                 .isEqualTo("encodedOldPassword");
 
         verify(repository, never()).save(any(User.class));
+        verifyNoInteractions(emailTokenService, emailService);
     }
 
     @Test
@@ -700,7 +805,8 @@ class UserServiceTest {
                 )
         ).isInstanceOf(AccessDeniedException.class);
 
-        verifyNoInteractions(repository, passwordEncoder);
+        verifyNoInteractions(repository, passwordEncoder,
+                emailTokenService, emailService);
     }
 
     @Test
@@ -1752,5 +1858,636 @@ class UserServiceTest {
         verify(repository).findById(userID);
         verifyNoMoreInteractions(repository);
         verifyNoInteractions(mapper);
+    }
+
+    private User createEmailFlowUser(boolean verified) {
+        User user = new User();
+        user.setUuid(UUID.randomUUID());
+        user.setName("Maria Silva");
+        user.setEmail("maria@example.com");
+        user.setUsername("mariasilva");
+        user.setPassword("encodedOldPassword");
+        user.setPrivacy(PrivacyTypes.PUBLIC);
+        user.setEmailVerified(verified);
+        return user;
+    }
+
+    private void prepareEmailFlow() {
+        prepareTransactionSynchronization();
+        ReflectionTestUtils.setField(
+                service, "frontendUrl", "http://localhost:5173"
+        );
+    }
+
+    @Test
+    void shouldRejectLoginWhenEmailIsNotVerified() {
+        User user = createEmailFlowUser(false);
+        String password = "Password123#";
+
+        when(repository.findByEmailOrUsername(
+                user.getEmail(), user.getEmail()
+        )).thenReturn(Optional.of(user));
+
+        when(passwordEncoder.matches(password, user.getPassword()))
+                .thenReturn(true);
+
+        assertThatThrownBy(() ->
+                service.login(user.getEmail(), password)
+        ).isInstanceOf(EmailNotVerifiedException.class);
+
+        verifyNoInteractions(jwtEncoder);
+    }
+
+    @Test
+    void shouldVerifyEmailWithValidToken() {
+        User user = createEmailFlowUser(false);
+        String token = "verification-token";
+
+        when(emailTokenService.consumeToken(
+                token, EmailTokenType.EMAIL_VERIFICATION
+        )).thenReturn(user);
+
+        service.verifyEmail(token);
+
+        assertThat(user.isEmailVerified()).isTrue();
+
+        verify(emailTokenService).consumeToken(
+                token, EmailTokenType.EMAIL_VERIFICATION
+        );
+        verify(repository).save(user);
+    }
+
+    @Test
+    void shouldRejectEmailVerificationWithInvalidToken() {
+        String token = "invalid-token";
+
+        when(emailTokenService.consumeToken(
+                token, EmailTokenType.EMAIL_VERIFICATION
+        )).thenThrow(new InvalidEmailTokenException());
+
+        assertThatThrownBy(() -> service.verifyEmail(token))
+                .isInstanceOf(InvalidEmailTokenException.class);
+
+        verifyNoInteractions(repository, emailService);
+    }
+
+    @Test
+    void shouldResendVerificationEmailAfterCommit() {
+        User user = createEmailFlowUser(false);
+        String token = "new-verification-token";
+
+        prepareEmailFlow();
+
+        when(repository.findByEmailOrUsername(
+                user.getEmail(), user.getEmail()
+        )).thenReturn(Optional.of(user));
+
+        when(emailTokenService.createToken(
+                user, EmailTokenType.EMAIL_VERIFICATION
+        )).thenReturn(token);
+
+        service.sendVerificationEmail(user.getEmail());
+
+        verify(emailTokenService).createToken(
+                user, EmailTokenType.EMAIL_VERIFICATION
+        );
+        assertThat(user.isEmailVerified()).isFalse();
+        verifyNoInteractions(emailService);
+
+        simulateAfterCommit();
+
+        verify(emailService).sendVerificationEmail(
+                user.getEmail(),
+                user.getName(),
+                "http://localhost:5173/verify-email?token=" + token
+        );
+    }
+
+    @Test
+    void shouldIgnoreVerificationRequestWhenEmailDoesNotExist() {
+        String email = "inexistente@example.com";
+
+        when(repository.findByEmailOrUsername(email, email))
+                .thenReturn(Optional.empty());
+
+        service.sendVerificationEmail(email);
+
+        verifyNoInteractions(emailTokenService, emailService);
+    }
+
+    @Test
+    void shouldIgnoreVerificationRequestWhenEmailAlreadyVerified() {
+        User user = createEmailFlowUser(true);
+
+        when(repository.findByEmailOrUsername(
+                user.getEmail(), user.getEmail()
+        )).thenReturn(Optional.of(user));
+
+        service.sendVerificationEmail(user.getEmail());
+
+        verifyNoInteractions(emailTokenService, emailService);
+    }
+
+    @Test
+    void shouldIgnoreVerificationRequestWhenInputIsUsername() {
+        User user = createEmailFlowUser(false);
+        String username = user.getUsername();
+
+        when(repository.findByEmailOrUsername(username, username))
+                .thenReturn(Optional.of(user));
+
+        service.sendVerificationEmail(username);
+
+        verifyNoInteractions(emailTokenService, emailService);
+    }
+
+    @Test
+    void shouldSendPasswordResetEmailAfterCommit() {
+        User user = createEmailFlowUser(true);
+        String token = "password-reset-token";
+
+        prepareEmailFlow();
+
+        when(repository.findByEmailOrUsername(
+                user.getEmail(), user.getEmail()
+        )).thenReturn(Optional.of(user));
+
+        when(emailTokenService.createToken(
+                user, EmailTokenType.PASSWORD_RESET
+        )).thenReturn(token);
+
+        service.requestPasswordReset(user.getEmail());
+
+        verify(emailTokenService).createToken(
+                user, EmailTokenType.PASSWORD_RESET
+        );
+        assertThat(user.getPassword()).isEqualTo("encodedOldPassword");
+        verifyNoInteractions(emailService);
+
+        simulateAfterCommit();
+
+        verify(emailService).sendPasswordResetEmail(
+                user.getEmail(),
+                user.getName(),
+                "http://localhost:5173/reset-password?token=" + token
+        );
+    }
+
+    @Test
+    void shouldIgnorePasswordResetRequestWhenEmailDoesNotExist() {
+        String email = "inexistente@example.com";
+
+        when(repository.findByEmailOrUsername(email, email))
+                .thenReturn(Optional.empty());
+
+        service.requestPasswordReset(email);
+
+        verifyNoInteractions(emailTokenService, emailService);
+    }
+
+    @Test
+    void shouldIgnorePasswordResetRequestWhenEmailIsNotVerified() {
+        User user = createEmailFlowUser(false);
+
+        when(repository.findByEmailOrUsername(
+                user.getEmail(), user.getEmail()
+        )).thenReturn(Optional.of(user));
+
+        service.requestPasswordReset(user.getEmail());
+
+        verifyNoInteractions(emailTokenService, emailService);
+        assertThat(user.getPassword()).isEqualTo("encodedOldPassword");
+    }
+
+    @Test
+    void shouldIgnorePasswordResetRequestWhenInputIsUsername() {
+        User user = createEmailFlowUser(true);
+        String username = user.getUsername();
+
+        when(repository.findByEmailOrUsername(username, username))
+                .thenReturn(Optional.of(user));
+
+        service.requestPasswordReset(username);
+
+        verifyNoInteractions(emailTokenService, emailService);
+    }
+
+    @Test
+    void shouldNotPropagateEmailSendingFailureAfterResetRequestCommit() {
+        User user = createEmailFlowUser(true);
+        String token = "password-reset-token";
+
+        prepareEmailFlow();
+
+        when(repository.findByEmailOrUsername(
+                user.getEmail(), user.getEmail()
+        )).thenReturn(Optional.of(user));
+
+        when(emailTokenService.createToken(
+                user, EmailTokenType.PASSWORD_RESET
+        )).thenReturn(token);
+
+        String actionUrl =
+                "http://localhost:5173/reset-password?token=" + token;
+
+        doThrow(new IllegalStateException("SMTP indisponível"))
+                .when(emailService)
+                .sendPasswordResetEmail(
+                        user.getEmail(), user.getName(), actionUrl
+                );
+
+        service.requestPasswordReset(user.getEmail());
+        verifyNoInteractions(emailService);
+
+        org.assertj.core.api.Assertions.assertThatCode(this::simulateAfterCommit)
+                .doesNotThrowAnyException();
+
+        verify(emailService).sendPasswordResetEmail(
+                user.getEmail(), user.getName(), actionUrl
+        );
+    }
+
+    @Test
+    void shouldResetPasswordWithValidToken() {
+        User user = createEmailFlowUser(true);
+        String token = "password-reset-token";
+        String newPassword = "NewPassword123#";
+
+        prepareTransactionSynchronization();
+
+        when(emailTokenService.consumeToken(
+                token, EmailTokenType.PASSWORD_RESET
+        )).thenReturn(user);
+
+        when(passwordEncoder.encode(newPassword))
+                .thenReturn("encodedNewPassword");
+
+        service.resetPassword(token, newPassword);
+
+        assertThat(user.getPassword()).isEqualTo("encodedNewPassword");
+
+        verify(emailTokenService).consumeToken(
+                token, EmailTokenType.PASSWORD_RESET
+        );
+        verify(emailTokenService).invalidateSensitiveTokens(user.getUuid());
+        verify(repository).save(user);
+        verifyNoInteractions(emailService);
+
+        simulateAfterCommit();
+
+        verify(emailService).sendPasswordChangedEmail(
+                user.getEmail(), user.getName()
+        );
+    }
+
+    @Test
+    void shouldRejectPasswordResetWithInvalidNewPasswordBeforeConsumingToken() {
+        assertThatThrownBy(() ->
+                service.resetPassword("password-reset-token", "123")
+        ).isInstanceOf(InvalidCreatePasswordException.class);
+
+        verifyNoInteractions(
+                emailTokenService, passwordEncoder, repository, emailService
+        );
+    }
+
+    @Test
+    void shouldRejectPasswordResetWithInvalidToken() {
+        String token = "invalid-token";
+
+        when(emailTokenService.consumeToken(
+                token, EmailTokenType.PASSWORD_RESET
+        )).thenThrow(new InvalidEmailTokenException());
+
+        assertThatThrownBy(() ->
+                service.resetPassword(token, "NewPassword123#")
+        ).isInstanceOf(InvalidEmailTokenException.class);
+
+        verifyNoInteractions(passwordEncoder, repository, emailService);
+        verify(emailTokenService, never()).invalidateSensitiveTokens(any(UUID.class));
+    }
+
+    @Test
+    void shouldRejectPasswordResetForUnverifiedUser() {
+        User user = createEmailFlowUser(false);
+        String token = "password-reset-token";
+
+        when(emailTokenService.consumeToken(
+                token, EmailTokenType.PASSWORD_RESET
+        )).thenReturn(user);
+
+        assertThatThrownBy(() ->
+                service.resetPassword(token, "NewPassword123#")
+        ).isInstanceOf(InvalidEmailTokenException.class);
+
+        assertThat(user.getPassword()).isEqualTo("encodedOldPassword");
+        verifyNoInteractions(passwordEncoder, repository, emailService);
+        verify(emailTokenService, never()).invalidateSensitiveTokens(any(UUID.class));
+    }
+
+    @Test
+    void shouldSendAccountDeletionEmailAfterCommit() {
+        User user = createEmailFlowUser(true);
+        UUID id = user.getUuid();
+        String password = "Password123#";
+        String token = "account-deletion-token";
+
+        authenticateUser(id);
+        prepareEmailFlow();
+
+        when(repository.findUserForUpdate(id))
+                .thenReturn(Optional.of(user));
+
+        when(passwordEncoder.matches(password, user.getPassword()))
+                .thenReturn(true);
+
+        when(emailTokenService.createToken(
+                user, EmailTokenType.ACCOUNT_DELETION
+        )).thenReturn(token);
+
+        service.requestAccountDeletion(id, password);
+
+        verify(emailTokenService).createToken(
+                user, EmailTokenType.ACCOUNT_DELETION
+        );
+        verify(repository, never()).delete(any(User.class));
+        verifyNoInteractions(memoryRepository, s3Service, emailService);
+
+        simulateAfterCommit();
+
+        verify(emailService).sendAccountDeletionEmail(
+                user.getEmail(),
+                user.getName(),
+                "http://localhost:5173/delete-account?token=" + token
+        );
+    }
+
+    @Test
+    void shouldRejectAccountDeletionRequestWhenPasswordIsIncorrect() {
+        User user = createEmailFlowUser(true);
+        UUID id = user.getUuid();
+        String password = "WrongPassword123#";
+
+        authenticateUser(id);
+
+        when(repository.findUserForUpdate(id))
+                .thenReturn(Optional.of(user));
+
+        when(passwordEncoder.matches(password, user.getPassword()))
+                .thenReturn(false);
+
+        assertThatThrownBy(() ->
+                service.requestAccountDeletion(id, password)
+        ).isInstanceOf(InvalidPasswordException.class);
+
+        verify(repository, never()).delete(any(User.class));
+        verifyNoInteractions(emailTokenService, emailService, memoryRepository, s3Service);
+    }
+
+    @Test
+    void shouldRejectAccountDeletionRequestWhenEmailIsNotVerified() {
+        User user = createEmailFlowUser(false);
+        UUID id = user.getUuid();
+        String password = "Password123#";
+
+        authenticateUser(id);
+
+        when(repository.findUserForUpdate(id))
+                .thenReturn(Optional.of(user));
+
+        when(passwordEncoder.matches(password, user.getPassword()))
+                .thenReturn(true);
+
+        assertThatThrownBy(() ->
+                service.requestAccountDeletion(id, password)
+        ).isInstanceOf(EmailNotVerifiedException.class);
+
+        verify(repository, never()).delete(any(User.class));
+        verifyNoInteractions(emailTokenService, emailService, memoryRepository, s3Service);
+    }
+
+    @Test
+    void shouldRejectAccountDeletionRequestWhenUserNotFound() {
+        UUID id = UUID.randomUUID();
+
+        authenticateUser(id);
+
+        when(repository.findUserForUpdate(id))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() ->
+                service.requestAccountDeletion(id, "Password123#")
+        ).isInstanceOf(UserNotFoundException.class);
+
+        verify(repository, never()).delete(any(User.class));
+        verifyNoInteractions(passwordEncoder, emailTokenService,
+                emailService, memoryRepository, s3Service);
+    }
+
+    @Test
+    void shouldRejectUnauthorizedAccountDeletionRequest() {
+        UUID id = UUID.randomUUID();
+
+        authenticateUser(UUID.randomUUID());
+
+        assertThatThrownBy(() ->
+                service.requestAccountDeletion(id, "Password123#")
+        ).isInstanceOf(AccessDeniedException.class);
+
+        verifyNoInteractions(repository, passwordEncoder, emailTokenService,
+                emailService, memoryRepository, s3Service);
+    }
+
+    @Test
+    void shouldDeleteAccountAndItsPicturesAfterCommit() {
+        User user = createEmailFlowUser(true);
+        UUID id = user.getUuid();
+        String token = "account-deletion-token";
+
+        String profileKey = "profiles/avatar.png";
+        String memoryKey = "memories/photo.jpg";
+        user.setProfilePicture(profileKey);
+
+        Memory firstMemory = mock(Memory.class);
+        Memory secondMemory = mock(Memory.class);
+        Memory memoryWithoutPhoto = mock(Memory.class);
+
+        when(firstMemory.getPhoto()).thenReturn(memoryKey);
+        when(secondMemory.getPhoto()).thenReturn(memoryKey);
+        when(memoryWithoutPhoto.getPhoto()).thenReturn(" ");
+
+        authenticateUser(id);
+        prepareTransactionSynchronization();
+
+        when(emailTokenService.consumeToken(
+                token, EmailTokenType.ACCOUNT_DELETION
+        )).thenReturn(user);
+
+        when(repository.findUserForUpdate(id))
+                .thenReturn(Optional.of(user));
+
+        when(memoryRepository.findAllByUser_UuidOrderByCreatedAtDesc(id))
+                .thenReturn(List.of(firstMemory, secondMemory, memoryWithoutPhoto));
+
+        service.confirmAccountDeletion(id, token);
+
+        verify(emailTokenService).consumeToken(
+                token, EmailTokenType.ACCOUNT_DELETION
+        );
+        var deletionOrder = inOrder(emailTokenService, memoryRepository, repository);
+        deletionOrder.verify(emailTokenService).deleteAllUserTokens(id);
+        deletionOrder.verify(memoryRepository).deleteAll(
+                List.of(firstMemory, secondMemory, memoryWithoutPhoto)
+        );
+        deletionOrder.verify(memoryRepository).flush();
+        deletionOrder.verify(repository).delete(user);
+        verifyNoInteractions(s3Service, emailService);
+
+        simulateAfterCommit();
+
+        verify(s3Service, times(1)).deletePicture(profileKey);
+        verify(s3Service, times(1)).deletePicture(memoryKey);
+        verifyNoMoreInteractions(s3Service);
+
+        verify(emailService).sendAccountDeletedEmail(
+                user.getEmail(), user.getName()
+        );
+    }
+
+    @Test
+    void shouldDeleteAccountWithoutPictures() {
+        User user = createEmailFlowUser(true);
+        UUID id = user.getUuid();
+        String token = "account-deletion-token";
+        user.setProfilePicture(null);
+
+        authenticateUser(id);
+        prepareTransactionSynchronization();
+
+        when(emailTokenService.consumeToken(
+                token, EmailTokenType.ACCOUNT_DELETION
+        )).thenReturn(user);
+
+        when(repository.findUserForUpdate(id))
+                .thenReturn(Optional.of(user));
+
+        when(memoryRepository.findAllByUser_UuidOrderByCreatedAtDesc(id))
+                .thenReturn(List.of());
+
+        service.confirmAccountDeletion(id, token);
+
+        var deletionOrder = inOrder(emailTokenService, repository);
+        deletionOrder.verify(emailTokenService).deleteAllUserTokens(id);
+        deletionOrder.verify(repository).delete(user);
+        verifyNoInteractions(s3Service, emailService);
+
+        simulateAfterCommit();
+
+        verifyNoInteractions(s3Service);
+        verify(emailService).sendAccountDeletedEmail(
+                user.getEmail(), user.getName()
+        );
+    }
+
+    @Test
+    void shouldRejectAccountDeletionConfirmationWithInvalidToken() {
+        UUID id = UUID.randomUUID();
+        String token = "invalid-token";
+
+        authenticateUser(id);
+
+        when(emailTokenService.consumeToken(
+                token, EmailTokenType.ACCOUNT_DELETION
+        )).thenThrow(new InvalidEmailTokenException());
+
+        assertThatThrownBy(() ->
+                service.confirmAccountDeletion(id, token)
+        ).isInstanceOf(InvalidEmailTokenException.class);
+
+        verify(emailTokenService, never()).deleteAllUserTokens(any(UUID.class));
+        verifyNoInteractions(repository, memoryRepository, s3Service, emailService);
+    }
+
+    @Test
+    void shouldRejectAccountDeletionConfirmationWithAnotherUsersToken() {
+        UUID id = UUID.randomUUID();
+        User anotherUser = createEmailFlowUser(true);
+        String token = "another-users-token";
+
+        authenticateUser(id);
+
+        when(emailTokenService.consumeToken(
+                token, EmailTokenType.ACCOUNT_DELETION
+        )).thenReturn(anotherUser);
+
+        assertThatThrownBy(() ->
+                service.confirmAccountDeletion(id, token)
+        ).isInstanceOf(InvalidEmailTokenException.class);
+
+        verify(emailTokenService, never()).deleteAllUserTokens(any(UUID.class));
+        verifyNoInteractions(repository, memoryRepository, s3Service, emailService);
+    }
+
+    @Test
+    void shouldRejectUnauthorizedAccountDeletionConfirmation() {
+        UUID id = UUID.randomUUID();
+
+        authenticateUser(UUID.randomUUID());
+
+        assertThatThrownBy(() ->
+                service.confirmAccountDeletion(id, "account-deletion-token")
+        ).isInstanceOf(AccessDeniedException.class);
+
+        verifyNoInteractions(repository, emailTokenService,
+                memoryRepository, s3Service, emailService);
+    }
+
+    @Test
+    void shouldContinuePictureCleanupWhenOneS3DeletionFails() {
+        User user = createEmailFlowUser(true);
+        UUID id = user.getUuid();
+        String token = "account-deletion-token";
+
+        String profileKey = "profiles/avatar.png";
+        String memoryKey = "memories/photo.jpg";
+        user.setProfilePicture(profileKey);
+
+        Memory memory = mock(Memory.class);
+        when(memory.getPhoto()).thenReturn(memoryKey);
+
+        authenticateUser(id);
+        prepareTransactionSynchronization();
+
+        when(emailTokenService.consumeToken(
+                token, EmailTokenType.ACCOUNT_DELETION
+        )).thenReturn(user);
+
+        when(repository.findUserForUpdate(id))
+                .thenReturn(Optional.of(user));
+
+        when(memoryRepository.findAllByUser_UuidOrderByCreatedAtDesc(id))
+                .thenReturn(List.of(memory));
+
+        doThrow(new IllegalStateException("S3 indisponível"))
+                .when(s3Service).deletePicture(profileKey);
+
+        service.confirmAccountDeletion(id, token);
+
+        var deletionOrder = inOrder(emailTokenService, memoryRepository, repository);
+        deletionOrder.verify(emailTokenService).deleteAllUserTokens(id);
+        deletionOrder.verify(memoryRepository).deleteAll(List.of(memory));
+        deletionOrder.verify(memoryRepository).flush();
+        deletionOrder.verify(repository).delete(user);
+        verifyNoInteractions(s3Service, emailService);
+
+        org.assertj.core.api.Assertions.assertThatCode(this::simulateAfterCommit)
+                .doesNotThrowAnyException();
+
+        verify(s3Service).deletePicture(profileKey);
+        verify(s3Service).deletePicture(memoryKey);
+
+        verify(emailService).sendAccountDeletedEmail(
+                user.getEmail(), user.getName()
+        );
     }
 }

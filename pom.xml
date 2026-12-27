@@ -172,6 +172,12 @@
             <scope>test</scope>
         </dependency>
 
+        <!-- Envio de E-mails-->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
+        </dependency>
+
     </dependencies>
 
     <build>

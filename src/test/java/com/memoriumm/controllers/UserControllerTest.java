@@ -76,6 +76,12 @@ class UserControllerTest {
     private static final String ACCEPT_FOLLOW_REQUEST_URL = "/users/me/follow-requests/{requestId}/accept";
     private static final String REJECT_FOLLOW_REQUEST_URL = "/users/me/follow-requests/{requestId}/reject";
     private static final String USER_SEARCH_URL = "/users/search";
+    private static final String VERIFY_EMAIL_URL = "/users/auth/verify-email";
+    private static final String RESEND_VERIFICATION_URL = "/users/auth/resend-verification";
+    private static final String FORGOT_PASSWORD_URL = "/users/auth/forgot-password";
+    private static final String RESET_PASSWORD_URL = "/users/auth/reset-password";
+    private static final String REQUEST_ACCOUNT_DELETION_URL = "/users/me/deletion/request";
+    private static final String CONFIRM_ACCOUNT_DELETION_URL = "/users/me/deletion/confirm";
 
     @Test
     void shouldSignUpReturningJsonAndCreatedHTTPStatus() {
@@ -477,7 +483,7 @@ class UserControllerTest {
         UserResponseDTO userResponseDTO = new UserResponseDTO(
                 uuid,
                 "Gabriel Gattini",
-                 "gattini0928",
+                "gattini0928",
                 "",
                 "",
                 PrivacyTypes.PRIVATE,
@@ -597,7 +603,7 @@ class UserControllerTest {
         UUID uuid = UUID.randomUUID();
 
         UpdateProfileDTO updateProfileDTO = new UpdateProfileDTO(
-            "Gabriel Gabriel",
+                "Gabriel Gabriel",
                 "teste@gmail.com",
                 "gattini0928",
                 "Backend Engineer",
@@ -1811,5 +1817,375 @@ class UserControllerTest {
                 .hasStatus(HttpStatus.NOT_FOUND);
 
         verify(service).searchUsers(userID, "gabriel");
+    }
+
+    @Test
+    void shouldVerifyEmailReturning204WithoutAuthentication() {
+        EmailTokenRequestDTO dto =
+                new EmailTokenRequestDTO("verification-token");
+
+        MvcTestResult result = mockMvc.post()
+                .uri(VERIFY_EMAIL_URL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.NO_CONTENT);
+        verify(service).verifyEmail(dto.token());
+    }
+
+    @Test
+    void shouldResendVerificationReturning204WithoutAuthentication() {
+        EmailRequestDTO dto =
+                new EmailRequestDTO("maria@example.com");
+
+        MvcTestResult result = mockMvc.post()
+                .uri(RESEND_VERIFICATION_URL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.NO_CONTENT);
+        verify(service).sendVerificationEmail(dto.email());
+    }
+
+    @Test
+    void shouldRequestPasswordResetReturning204WithoutAuthentication() {
+        EmailRequestDTO dto =
+                new EmailRequestDTO("maria@example.com");
+
+        MvcTestResult result = mockMvc.post()
+                .uri(FORGOT_PASSWORD_URL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.NO_CONTENT);
+        verify(service).requestPasswordReset(dto.email());
+    }
+
+    @Test
+    void shouldResetPasswordReturning204WithoutAuthentication() {
+        ResetPasswordDTO dto = new ResetPasswordDTO(
+                "password-reset-token", "NewPassword123#"
+        );
+
+        MvcTestResult result = mockMvc.post()
+                .uri(RESET_PASSWORD_URL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.NO_CONTENT);
+        verify(service).resetPassword(dto.token(), dto.newPassword());
+    }
+
+    @Test
+    void shouldRequestAccountDeletionReturning204() {
+        UUID userId = UUID.randomUUID();
+
+        DeleteAccountRequestDTO dto =
+                new DeleteAccountRequestDTO("Password123#");
+
+        MvcTestResult result = mockMvc.post()
+                .uri(REQUEST_ACCOUNT_DELETION_URL)
+                .with(jwt().jwt(token -> token.subject(userId.toString())))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.NO_CONTENT);
+        verify(service).requestAccountDeletion(userId, dto.currentPassword());
+    }
+
+    @Test
+    void shouldConfirmAccountDeletionReturning204() {
+        UUID userId = UUID.randomUUID();
+
+        EmailTokenRequestDTO dto =
+                new EmailTokenRequestDTO("account-deletion-token");
+
+        MvcTestResult result = mockMvc.post()
+                .uri(CONFIRM_ACCOUNT_DELETION_URL)
+                .with(jwt().jwt(token -> token.subject(userId.toString())))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.NO_CONTENT);
+        verify(service).confirmAccountDeletion(userId, dto.token());
+    }
+
+    private static Stream<Arguments> invalidPublicEmailFlowPayloads() {
+        String longToken = "t".repeat(129);
+        String longEmail = "a@" + "b".repeat(60)
+                + "." + "c".repeat(60)
+                + "." + "d".repeat(26) + ".com";
+
+        return Stream.of(
+                Arguments.of(VERIFY_EMAIL_URL,
+                        new EmailTokenRequestDTO(null)),
+                Arguments.of(VERIFY_EMAIL_URL,
+                        new EmailTokenRequestDTO(" ")),
+                Arguments.of(VERIFY_EMAIL_URL,
+                        new EmailTokenRequestDTO(longToken)),
+                Arguments.of(RESEND_VERIFICATION_URL,
+                        new EmailRequestDTO(null)),
+                Arguments.of(RESEND_VERIFICATION_URL,
+                        new EmailRequestDTO(" ")),
+                Arguments.of(RESEND_VERIFICATION_URL,
+                        new EmailRequestDTO("email-invalido")),
+                Arguments.of(RESEND_VERIFICATION_URL,
+                        new EmailRequestDTO(longEmail)),
+                Arguments.of(FORGOT_PASSWORD_URL,
+                        new EmailRequestDTO(null)),
+                Arguments.of(FORGOT_PASSWORD_URL,
+                        new EmailRequestDTO(" ")),
+                Arguments.of(FORGOT_PASSWORD_URL,
+                        new EmailRequestDTO("email-invalido")),
+                Arguments.of(FORGOT_PASSWORD_URL,
+                        new EmailRequestDTO(longEmail)),
+                Arguments.of(RESET_PASSWORD_URL,
+                        new ResetPasswordDTO(null, "NewPassword123#")),
+                Arguments.of(RESET_PASSWORD_URL,
+                        new ResetPasswordDTO(" ", "NewPassword123#")),
+                Arguments.of(RESET_PASSWORD_URL,
+                        new ResetPasswordDTO(longToken, "NewPassword123#")),
+                Arguments.of(RESET_PASSWORD_URL,
+                        new ResetPasswordDTO("password-reset-token", null)),
+                Arguments.of(RESET_PASSWORD_URL,
+                        new ResetPasswordDTO("password-reset-token", " "))
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidPublicEmailFlowPayloads")
+    void shouldReturn400WhenPublicEmailFlowPayloadIsInvalid(
+            String url, Object dto
+    ) {
+        MvcTestResult result = mockMvc.post()
+                .uri(url)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.BAD_REQUEST);
+        verifyNoInteractions(service);
+    }
+
+    private static Stream<Arguments> invalidAccountDeletionPayloads() {
+        return Stream.of(
+                Arguments.of(REQUEST_ACCOUNT_DELETION_URL,
+                        new DeleteAccountRequestDTO(null)),
+                Arguments.of(REQUEST_ACCOUNT_DELETION_URL,
+                        new DeleteAccountRequestDTO(" ")),
+                Arguments.of(CONFIRM_ACCOUNT_DELETION_URL,
+                        new EmailTokenRequestDTO(null)),
+                Arguments.of(CONFIRM_ACCOUNT_DELETION_URL,
+                        new EmailTokenRequestDTO(" ")),
+                Arguments.of(CONFIRM_ACCOUNT_DELETION_URL,
+                        new EmailTokenRequestDTO("t".repeat(129)))
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidAccountDeletionPayloads")
+    void shouldReturn400WhenAccountDeletionPayloadIsInvalid(
+            String url, Object dto
+    ) {
+        UUID userId = UUID.randomUUID();
+
+        MvcTestResult result = mockMvc.post()
+                .uri(url)
+                .with(jwt().jwt(token -> token.subject(userId.toString())))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.BAD_REQUEST);
+        verifyNoInteractions(service);
+    }
+
+    private static Stream<Arguments> unauthenticatedAccountDeletionCases() {
+        return Stream.of(
+                Arguments.of(REQUEST_ACCOUNT_DELETION_URL,
+                        new DeleteAccountRequestDTO("Password123#")),
+                Arguments.of(CONFIRM_ACCOUNT_DELETION_URL,
+                        new EmailTokenRequestDTO("account-deletion-token"))
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("unauthenticatedAccountDeletionCases")
+    void shouldReturn401WhenAccountDeletionIsUnauthenticated(
+            String url, Object dto
+    ) {
+        MvcTestResult result = mockMvc.post()
+                .uri(url)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.UNAUTHORIZED);
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void shouldReturn403WhenLoginEmailIsNotVerified() {
+        LoginRequestDTO dto = new LoginRequestDTO(
+                "maria@example.com", "Password123#"
+        );
+
+        when(service.login(dto.login(), dto.password()))
+                .thenThrow(new EmailNotVerifiedException());
+
+        MvcTestResult result = mockMvc.post()
+                .uri(LOGIN_URL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.FORBIDDEN);
+        verify(service).login(dto.login(), dto.password());
+    }
+
+    @Test
+    void shouldReturn400WhenEmailVerificationTokenIsInvalid() {
+        EmailTokenRequestDTO dto =
+                new EmailTokenRequestDTO("invalid-token");
+
+        doThrow(new InvalidEmailTokenException())
+                .when(service).verifyEmail(dto.token());
+
+        MvcTestResult result = mockMvc.post()
+                .uri(VERIFY_EMAIL_URL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.BAD_REQUEST);
+        verify(service).verifyEmail(dto.token());
+    }
+
+    @Test
+    void shouldReturn400WhenPasswordResetTokenIsInvalid() {
+        ResetPasswordDTO dto = new ResetPasswordDTO(
+                "invalid-token", "NewPassword123#"
+        );
+
+        doThrow(new InvalidEmailTokenException())
+                .when(service).resetPassword(dto.token(), dto.newPassword());
+
+        MvcTestResult result = mockMvc.post()
+                .uri(RESET_PASSWORD_URL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.BAD_REQUEST);
+        verify(service).resetPassword(dto.token(), dto.newPassword());
+    }
+
+    @Test
+    void shouldReturn400WhenResetPasswordIsRejectedByValidator() {
+        ResetPasswordDTO dto =
+                new ResetPasswordDTO("password-reset-token", "123");
+
+        doThrow(new InvalidCreatePasswordException(
+                "Sua senha deve conter no mínimo 8 caracteres"
+        )).when(service).resetPassword(dto.token(), dto.newPassword());
+
+        MvcTestResult result = mockMvc.post()
+                .uri(RESET_PASSWORD_URL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.BAD_REQUEST);
+        verify(service).resetPassword(dto.token(), dto.newPassword());
+    }
+
+    @Test
+    void shouldReturn400WhenAccountDeletionPasswordIsInvalid() {
+        UUID userId = UUID.randomUUID();
+
+        DeleteAccountRequestDTO dto =
+                new DeleteAccountRequestDTO("WrongPassword123#");
+
+        doThrow(InvalidPasswordException.class)
+                .when(service).requestAccountDeletion(userId, dto.currentPassword());
+
+        MvcTestResult result = mockMvc.post()
+                .uri(REQUEST_ACCOUNT_DELETION_URL)
+                .with(jwt().jwt(token -> token.subject(userId.toString())))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.BAD_REQUEST);
+        verify(service).requestAccountDeletion(userId, dto.currentPassword());
+    }
+
+    @Test
+    void shouldReturn403WhenAccountDeletionEmailIsNotVerified() {
+        UUID userId = UUID.randomUUID();
+
+        DeleteAccountRequestDTO dto =
+                new DeleteAccountRequestDTO("Password123#");
+
+        doThrow(new EmailNotVerifiedException())
+                .when(service).requestAccountDeletion(userId, dto.currentPassword());
+
+        MvcTestResult result = mockMvc.post()
+                .uri(REQUEST_ACCOUNT_DELETION_URL)
+                .with(jwt().jwt(token -> token.subject(userId.toString())))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.FORBIDDEN);
+        verify(service).requestAccountDeletion(userId, dto.currentPassword());
+    }
+
+    @Test
+    void shouldReturn404WhenAccountDeletionUserDoesNotExist() {
+        UUID userId = UUID.randomUUID();
+
+        DeleteAccountRequestDTO dto =
+                new DeleteAccountRequestDTO("Password123#");
+
+        doThrow(UserNotFoundException.class)
+                .when(service).requestAccountDeletion(userId, dto.currentPassword());
+
+        MvcTestResult result = mockMvc.post()
+                .uri(REQUEST_ACCOUNT_DELETION_URL)
+                .with(jwt().jwt(token -> token.subject(userId.toString())))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.NOT_FOUND);
+        verify(service).requestAccountDeletion(userId, dto.currentPassword());
+    }
+
+    @Test
+    void shouldReturn400WhenAccountDeletionTokenIsInvalid() {
+        UUID userId = UUID.randomUUID();
+
+        EmailTokenRequestDTO dto =
+                new EmailTokenRequestDTO("invalid-token");
+
+        doThrow(new InvalidEmailTokenException())
+                .when(service).confirmAccountDeletion(userId, dto.token());
+
+        MvcTestResult result = mockMvc.post()
+                .uri(CONFIRM_ACCOUNT_DELETION_URL)
+                .with(jwt().jwt(token -> token.subject(userId.toString())))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto))
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.BAD_REQUEST);
+        verify(service).confirmAccountDeletion(userId, dto.token());
     }
 }

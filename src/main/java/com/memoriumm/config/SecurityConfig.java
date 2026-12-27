@@ -43,7 +43,11 @@ public class SecurityConfig {
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/users/auth/signup",
-                                "/users/auth/login"
+                                "/users/auth/login",
+                                "/users/auth/verify-email",
+                                "/users/auth/resend-verification",
+                                "/users/auth/forgot-password",
+                                "/users/auth/reset-password"
                         ).permitAll()
                         .anyRequest().authenticated()
                 )

@@ -12,6 +12,7 @@ import com.memoriumm.enums.TagType;
 import com.memoriumm.repositories.TagRepository;
 import com.memoriumm.repositories.UserRepository;
 import com.memoriumm.repositories.MemoryRepository;
+import com.memoriumm.services.EmailService;
 import com.memoriumm.services.S3Service;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
@@ -41,7 +42,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-@SpringBootTest
+@SpringBootTest(properties = "app.frontend-url=http://localhost:5173")
 @AutoConfigureMockMvc
 @Testcontainers
 @Transactional
@@ -72,6 +73,9 @@ class TagIntegrationTest {
 
     @MockitoBean
     private S3Service s3Service;
+
+    @MockitoBean
+    private EmailService emailService;
 
     private static final String NAME = "Outono";
     private static final String ICON = "leaf";
@@ -105,6 +109,16 @@ class TagIntegrationTest {
 
         assertThat(signupResult)
                 .hasStatus(HttpStatus.CREATED);
+
+        // Fixture de conta verificada: estes testes são de tags,
+        // não do fluxo de confirmação de e-mail.
+        User registeredUser = userRepository.findByEmailOrUsername(
+                dto.email(), dto.username()
+        ).orElseThrow();
+
+        registeredUser.setEmailVerified(true);
+        userRepository.saveAndFlush(registeredUser);
+        entityManager.clear();
 
         LoginRequestDTO loginDTO = new LoginRequestDTO(
                 dto.email(), dto.password()

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="pt-BR"
+      xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{emails/base :: layout('Conta excluída', ~{::content})}">
+<body>
+<div th:fragment="content">
+    <h2 style="margin:0 0 20px; font-family:Georgia,serif; font-size:28px; line-height:1.3; font-weight:normal; color:#E9B65C;">
+        Até logo! 🍂
+    </h2>
+
+    <p style="margin:0 0 16px;" th:text="|Olá, ${name}.|">Olá, Gabriel.</p>
+
+    <p style="margin:0 0 16px;">
+        Confirmamos que a exclusão da sua conta no Memoriumm foi concluída. Você não precisa realizar nenhuma outra ação.
+    </p>
+
+    <p style="margin:0 0 20px;">
+        Obrigado por ter compartilhado um pedacinho da sua história conosco.
+    </p>
+
+    <p style="margin:0; font-family:Georgia,serif; font-size:17px; color:#D9A574;">
+        Com carinho,<br>
+        Equipe Memoriumm 🍁
+    </p>
+</div>
+</body>
+</html>

@@ -24,7 +24,6 @@ public class UserController {
     private final UserService service;
 
     public UserController(UserService service) {
-
         this.service = service;
     }
 
@@ -230,5 +229,75 @@ public class UserController {
         Set<UserResponseDTO> following = service.getAllUserFollowing(id);
 
         return ResponseEntity.ok(following);
+    }
+
+    @PostMapping("/auth/verify-email")
+    public ResponseEntity<Void> verifyEmail(
+            @Valid @RequestBody EmailTokenRequestDTO dto
+    ) {
+        service.verifyEmail(dto.token());
+
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/auth/resend-verification")
+    public ResponseEntity<Void> resendVerification(
+            @Valid @RequestBody EmailRequestDTO dto
+    ) {
+        service.sendVerificationEmail(dto.email());
+
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/auth/forgot-password")
+    public ResponseEntity<Void> forgotPassword(
+            @Valid @RequestBody EmailRequestDTO dto
+    ) {
+        service.requestPasswordReset(dto.email());
+
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/auth/reset-password")
+    public ResponseEntity<Void> resetPassword(
+            @Valid @RequestBody ResetPasswordDTO dto
+    ) {
+        service.resetPassword(
+                dto.token(),
+                dto.newPassword()
+        );
+
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/me/deletion/request")
+    public ResponseEntity<Void> requestAccountDeletion(
+            @AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody DeleteAccountRequestDTO dto
+    ) {
+        UUID id = UUID.fromString(
+                Objects.requireNonNull(jwt.getSubject())
+        );
+
+        service.requestAccountDeletion(
+                id,
+                dto.currentPassword()
+        );
+
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/me/deletion/confirm")
+    public ResponseEntity<Void> confirmAccountDeletion(
+            @AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody EmailTokenRequestDTO dto
+    ) {
+        UUID id = UUID.fromString(
+                Objects.requireNonNull(jwt.getSubject())
+        );
+
+        service.confirmAccountDeletion(id, dto.token());
+
+        return ResponseEntity.noContent().build();
     }
 }

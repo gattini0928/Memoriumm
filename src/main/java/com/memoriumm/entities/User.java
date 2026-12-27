@@ -77,4 +77,6 @@ public class User {
     )
     private Set<Memory> favorites = new HashSet<>();
 
+    @Column(name = "email_verified", nullable = false)
+    private boolean emailVerified = false;
 }
