@@ -149,10 +149,16 @@ function Settings() {
                 logout();
                 return;
             }
+
             if (response.status === 204) {
                 setPasswords(EMPTY_PASSWORDS);
                 setVisiblePasswords({});
-                setSuccess("Senha alterada com sucesso!");
+                setSuccess("Senha alterada com sucesso! Redirecionando para o login...");
+
+                setTimeout(() => {
+                    logout();
+                }, 3000);
+
                 return;
             }
 

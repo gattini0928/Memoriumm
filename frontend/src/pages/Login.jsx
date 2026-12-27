@@ -194,6 +194,10 @@ function Login() {
                     <Link to="/signup">Criar Conta</Link>
                 </p>
 
+                <p className="auth-footer">
+                    <Link to="/forgot-password">Esqueci minha senha{" "}</Link>
+                </p>
+
             </section>
         </main>
     );
