@@ -216,3 +216,14 @@
     cursor: wait;
     transform: none;
 }
+
+.memory-avatar,
+.memory-author {
+    cursor: pointer;
+    text-decoration: none;
+    color: inherit;
+}
+
+.memory-author:hover strong {
+    color: var(--color-autumn);
+}

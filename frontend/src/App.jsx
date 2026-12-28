@@ -12,6 +12,9 @@ import VerifyEmail from "./pages/VerifyEmail";
 import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
 import DeleteAccount from "./pages/DeleteAccount";
+import NotFound from "./pages/errors/NotFound";
+import Forbidden from "./pages/errors/Forbidden";
+import ServerError from "./pages/errors/ServerError";
 
 
 import { AuthProvider } from "./contexts/AuthProvider";
@@ -30,6 +33,9 @@ function App() {
                     <Route path="/verify-email" element={<VerifyEmail />} />
                     <Route path="/forgot-password" element={<ForgotPassword />} />
                     <Route path="/reset-password" element={<ResetPassword />} />
+                    <Route path="/403" element={<Forbidden />} />
+                    <Route path="/500" element={<ServerError />} />
+                    <Route path="*" element={<NotFound />} />
 
                     <Route element={<ProtectedRoute />}>
                         <Route element={<AppLayout />}>

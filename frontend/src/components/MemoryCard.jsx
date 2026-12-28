@@ -13,6 +13,7 @@ import {
 import "../styles/memoryCard.css";
 
 import { useState, useEffect, useRef } from "react";
+import { Link } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 
 import UpdateMemoryModal from "./UpdateMemoryModal";
@@ -255,7 +256,11 @@ function MemoryCard({
 
             <header className="memory-header">
 
-                <div className="memory-avatar">
+                <Link
+                    className="memory-avatar"
+                    to={`/profile/${author.uuid}`}
+                    aria-label={`Perfil de ${author.name}`}
+                >
                     {author.profilePicture ? (
                         <img
                             src={author.profilePicture}
@@ -264,12 +269,15 @@ function MemoryCard({
                     ) : (
                         <UserRound size={24} />
                     )}
-                </div>
+                </Link>
 
-                <div className="memory-author">
+                <Link
+                    className="memory-author"
+                    to={`/profile/${author.uuid}`}
+                >
                     <strong>{author.name}</strong>
                     <span>@{author.username}</span>
-                </div>
+                </Link>
 
                 <time className="memory-date">
                     {new Date(memory.createdAt)
