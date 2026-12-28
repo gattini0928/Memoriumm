@@ -1,7 +1,9 @@
-import { Navigate, Outlet } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 
 function ProtectedRoute() {
+
+    const location = useLocation();
 
     const {
         isAuthenticated,
@@ -33,7 +35,19 @@ function ProtectedRoute() {
 
     return isAuthenticated
         ? <Outlet />
-        : <Navigate to="/login" replace />;
+        : (
+            <Navigate
+                to="/login"
+                replace
+                state={{
+                    from: {
+                        pathname: location.pathname,
+                        search: location.search,
+                        hash: location.hash
+                    }
+                }}
+            />
+        );
 }
 
 export default ProtectedRoute;

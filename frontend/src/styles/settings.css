@@ -313,6 +313,58 @@
     border: 0;
 }
 
+/* Account deletion */
+
+.settings-danger-card {
+    margin-top: 2.4rem;
+    border-color: #764337;
+}
+
+.settings-danger-card .settings-card-header {
+    margin-bottom: 1.8rem;
+}
+
+.settings-danger-icon {
+    color: #f0a18d;
+    border-color: #764337;
+    background: #301e1b;
+}
+
+.settings-deletion-description {
+    margin: 0 0 2.2rem;
+    color: var(--color-text-secondary);
+    font: 400 1.4rem/1.75 var(--font-body);
+    overflow-wrap: anywhere;
+}
+
+.settings-danger-card .settings-field label svg {
+    color: #f0a18d;
+}
+
+.settings-delete-submit {
+    border-color: #a45447;
+    background: #301e1b;
+    color: #f0a18d;
+    transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+}
+
+.settings-delete-submit:hover:not(:disabled) {
+    color: var(--color-text);
+    border-color: #b96051;
+    background: #843f33;
+}
+
+.settings-delete-submit:focus-visible {
+    outline-color: #f0a18d;
+}
+
+.settings-deletion-hint {
+    margin: -0.6rem 0 0;
+    color: var(--color-text-muted);
+    font: 400 1.2rem/1.6 var(--font-body);
+    text-align: center;
+}
+
 @media (min-width: 540px) {
     .settings-rules ul {
         grid-template-columns: repeat(2, minmax(0, 1fr));

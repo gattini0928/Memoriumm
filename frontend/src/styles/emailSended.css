@@ -1,0 +1,66 @@
+.email-sended {
+    text-align: center;
+}
+
+.email-sended-icon {
+    display: grid;
+    place-items: center;
+    width: 8rem;
+    height: 8rem;
+    margin: 0 auto 2.4rem;
+    border-radius: 50%;
+    background: var(--color-card);
+    border: 1px solid var(--color-border);
+    color: var(--color-autumn);
+}
+
+.email-sended h1 {
+    margin-bottom: 1.6rem;
+}
+
+.email-sended-description {
+    color: var(--color-text-secondary);
+    line-height: 1.7;
+    font-size: 1.4rem;
+}
+
+.email-sended-address {
+    margin-top: 1.6rem;
+    padding: 1.2rem;
+    border: 1px solid var(--color-border);
+    border-radius: 0.8rem;
+    background: var(--color-background);
+    color: var(--color-autumn);
+    overflow-wrap: anywhere;
+}
+
+.email-sended-hint {
+    margin: 2rem 0;
+    color: var(--color-text-muted);
+    font-size: 1.3rem;
+    line-height: 1.6;
+}
+
+.email-sended .submit-btn {
+    width: 100%;
+    text-decoration: none;
+    padding: 1.2rem;
+}
+
+.email-resend-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.8rem;
+    margin-top: 2rem;
+    background: transparent;
+    border: none;
+    color: var(--color-autumn);
+    font-size: 1.3rem;
+    cursor: pointer;
+}
+
+.email-resend-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}

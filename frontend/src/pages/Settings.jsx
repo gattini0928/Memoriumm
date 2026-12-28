@@ -8,6 +8,7 @@ import {
     CheckCircle,
     Circle,
     AlertCircle,
+    Trash2,
     X
 } from "lucide-react";
 
@@ -76,6 +77,16 @@ function Settings() {
     const [error, setError] = useState("");
     const [success, setSuccess] = useState("");
     const [saving, setSaving] = useState(false);
+    const [logoutPending, setLogoutPending] = useState(false);
+
+    const [deletionPassword, setDeletionPassword] = useState("");
+    const [deletionPasswordVisible, setDeletionPasswordVisible] = useState(false);
+    const [deletionSaving, setDeletionSaving] = useState(false);
+    const [deletionError, setDeletionError] = useState("");
+    const [deletionFieldError, setDeletionFieldError] = useState("");
+    const [deletionSuccess, setDeletionSuccess] = useState("");
+
+    const busy = saving || deletionSaving || logoutPending;
 
     const { currentPassword, newPassword, confirmPassword } = passwords;
 
@@ -122,7 +133,7 @@ function Settings() {
 
     async function handleSubmit(event) {
         event.preventDefault();
-        if (saving) return;
+        if (busy) return;
 
         setErrors({});
         setError("");
@@ -154,6 +165,12 @@ function Settings() {
                 setPasswords(EMPTY_PASSWORDS);
                 setVisiblePasswords({});
                 setSuccess("Senha alterada com sucesso! Redirecionando para o login...");
+                setDeletionPassword("");
+                setDeletionPasswordVisible(false);
+                setDeletionSuccess("");
+                setDeletionError("");
+                setDeletionFieldError("");
+                setLogoutPending(true);
 
                 setTimeout(() => {
                     logout();
@@ -193,6 +210,74 @@ function Settings() {
         }
     }
 
+    async function requestAccountDeletion(event) {
+
+        event.preventDefault();
+
+        if (busy) return;
+
+        setDeletionError("");
+        setDeletionFieldError("");
+        setDeletionSuccess("");
+
+        if (!deletionPassword) {
+            setDeletionFieldError("Informe sua senha atual.");
+            return;
+        }
+
+        setDeletionSaving(true);
+
+        try {
+
+            const response = await fetch(`${API_URL}/users/me/deletion/request`, {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    currentPassword: deletionPassword
+                })
+            });
+
+            if (response.status === 401) {
+                logout();
+                return;
+            }
+
+            if (response.status === 204) {
+                setDeletionPassword("");
+                setDeletionPasswordVisible(false);
+                setDeletionSuccess(
+                    "Solicitação recebida! Confira seu e-mail para confirmar a exclusão da conta."
+                );
+                return;
+            }
+
+            const data = await response.json().catch(() => ({}));
+
+            if (typeof data?.errors?.currentPassword === "string") {
+                setDeletionFieldError(data.errors.currentPassword);
+                return;
+            }
+
+            setDeletionError(
+                data?.message ||
+                (response.status === 403
+                    ? "Você não tem permissão para realizar esta operação."
+                    : "Não foi possível solicitar a exclusão da conta.")
+            );
+
+        } catch {
+
+            setDeletionError("Não foi possível conectar ao servidor.");
+
+        } finally {
+
+            setDeletionSaving(false);
+        }
+    }
+
     function passwordField(name, label, autoComplete, descriptionId) {
         return (
             <PasswordField
@@ -203,7 +288,7 @@ function Settings() {
                 autoComplete={autoComplete}
                 visible={!!visiblePasswords[name]}
                 onToggle={() => toggleVisibility(name)}
-                disabled={saving}
+                disabled={busy}
                 error={errors[name]}
                 descriptionId={descriptionId}
             />
@@ -293,10 +378,82 @@ function Settings() {
                             </p>
                         )}
 
-                        <button className="settings-submit" type="submit" disabled={saving}>
+                        <button className="settings-submit" type="submit" disabled={busy}>
                             <KeyRound size={18} aria-hidden="true" />
-                            {saving ? "Salvando..." : "Alterar senha"}
+                            {logoutPending ? "Redirecionando..." : saving ? "Salvando..." : "Alterar senha"}
                         </button>
+                    </form>
+                </section>
+
+                <section
+                    className="settings-card settings-danger-card"
+                    aria-labelledby="deletion-title"
+                >
+                    <header className="settings-card-header">
+                        <div className="settings-card-icon settings-danger-icon">
+                            <Trash2 size={25} aria-hidden="true" />
+                        </div>
+                        <h2 id="deletion-title">Excluir conta</h2>
+                    </header>
+
+                    <p className="settings-deletion-description" id="deletion-description">
+                        A exclusão definitiva remove sua conta, suas memórias e os dados
+                        relacionados. Para sua segurança, confirme sua senha e solicite
+                        um link de confirmação por e-mail, válido por 15 minutos.
+                    </p>
+
+                    {deletionError && (
+                        <div className="settings-notice settings-error" role="alert">
+                            <AlertCircle size={20} aria-hidden="true" />
+                            <span>{deletionError}</span>
+                        </div>
+                    )}
+
+                    {deletionSuccess && (
+                        <div className="settings-notice settings-success" role="status">
+                            <CheckCircle size={20} aria-hidden="true" />
+                            <span>{deletionSuccess}</span>
+                            <button
+                                type="button"
+                                aria-label="Fechar mensagem"
+                                onClick={() => setDeletionSuccess("")}
+                            >
+                                <X size={19} />
+                            </button>
+                        </div>
+                    )}
+
+                    <form className="settings-form" onSubmit={requestAccountDeletion}>
+                        <PasswordField
+                            name="deletionPassword"
+                            label="Senha atual"
+                            value={deletionPassword}
+                            onChange={value => {
+                                setDeletionPassword(value);
+                                setDeletionError("");
+                                setDeletionFieldError("");
+                                setDeletionSuccess("");
+                            }}
+                            autoComplete="current-password"
+                            visible={deletionPasswordVisible}
+                            onToggle={() => setDeletionPasswordVisible(previous => !previous)}
+                            disabled={busy}
+                            error={deletionFieldError}
+                            descriptionId="deletion-description"
+                        />
+
+                        <button
+                            type="submit"
+                            className="settings-submit settings-delete-submit"
+                            disabled={busy}
+                        >
+                            <Trash2 size={18} aria-hidden="true" />
+                            {deletionSaving ? "Solicitando..." : "Enviar link de exclusão"}
+                        </button>
+
+                        <p className="settings-deletion-hint">
+                            Sua conta permanece ativa até que você confirme a exclusão.
+                        </p>
                     </form>
                 </section>
             </div>

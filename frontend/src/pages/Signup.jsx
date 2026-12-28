@@ -12,7 +12,7 @@ import {
     CheckCircle,
     Circle
 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import EmailSended from "../components/EmailSended";
 
 import logo from "../assets/memoriumm-desktop.svg";
 import "../styles/auth.css";
@@ -21,7 +21,7 @@ const API_URL = import.meta.env.VITE_API_URL;
 
 function Signup() {
 
-    const navigate = useNavigate();
+    const [registeredEmail, setRegisteredEmail] = useState(null);
 
     const [password, setPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
@@ -128,18 +128,17 @@ function Signup() {
                 return;
             }
 
-            navigate("/login", {
-                replace: true,
-                state: {
-                    success: "Conta criada com sucesso! Faça login para continuar."
-                }
-            });
+            setRegisteredEmail(payload.email);
 
         } catch {
             setError("Não foi possível conectar ao servidor.");
         } finally {
             setLoading(false);
         }
+    }
+
+    if (registeredEmail !== null) {
+        return <EmailSended type="verification" email={registeredEmail} />;
     }
 
     return (
