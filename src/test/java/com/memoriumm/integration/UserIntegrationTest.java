@@ -4,6 +4,7 @@ import com.memoriumm.dtos.LoginRequestDTO;
 import com.memoriumm.dtos.UpdatePasswordDTO;
 import com.memoriumm.dtos.UpdateProfileDTO;
 import com.memoriumm.entities.User;
+import com.memoriumm.entities.FollowRequest;
 import com.memoriumm.repositories.UserRepository;
 import com.memoriumm.services.EmailService;
 import com.memoriumm.services.S3Service;
@@ -23,10 +24,14 @@ import tools.jackson.databind.ObjectMapper;
 
 import com.memoriumm.dtos.CreateUserDTO;
 import com.memoriumm.enums.PrivacyTypes;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -42,6 +47,8 @@ import static org.mockito.Mockito.*;
 @Testcontainers
 @Transactional
 class UserIntegrationTest {
+
+   private static final int USER_PAGE_SIZE = 20;
 
    @Container
    @ServiceConnection
@@ -135,7 +142,9 @@ class UserIntegrationTest {
       entityManager.clear();
 
       return followRequestRepository
-              .findAllByRecipient_Uuid(scenario.recipientId())
+              .findAllByRecipient_UuidOrderByCreatedAtDescUuidDesc(
+                      scenario.recipientId(), Pageable.unpaged()
+              ).getContent()
               .getFirst()
               .getUuid();
    }
@@ -874,7 +883,7 @@ class UserIntegrationTest {
               .hasStatus(HttpStatus.OK);
 
       assertThat(followersResult).bodyJson()
-              .extractingPath("$[*].username")
+              .extractingPath("$.content[*].username")
               .asArray()
               .containsExactly(firstUser.username());
 
@@ -887,9 +896,12 @@ class UserIntegrationTest {
               .hasStatus(HttpStatus.OK);
 
       assertThat(followingResult).bodyJson()
-              .extractingPath("$[*].username")
+              .extractingPath("$.content[*].username")
               .asArray()
               .containsExactly(secondUser.username());
+
+      assertUserPageMetadata(followersResult, 0, 1);
+      assertUserPageMetadata(followingResult, 0, 1);
    }
 
    @Test
@@ -976,8 +988,7 @@ class UserIntegrationTest {
       assertThat(followersResult)
               .hasStatus(HttpStatus.OK);
 
-      assertThat(followersResult).bodyJson()
-              .isEqualTo("[]");
+      assertEmptyUserPage(followersResult);
 
       MvcTestResult followingResult = mockMvc.get()
               .uri("/users/{id}/following", follower.getUuid())
@@ -987,8 +998,7 @@ class UserIntegrationTest {
       assertThat(followingResult)
               .hasStatus(HttpStatus.OK);
 
-      assertThat(followingResult).bodyJson()
-              .isEqualTo("[]");
+      assertEmptyUserPage(followingResult);
    }
 
    @Test
@@ -1010,8 +1020,7 @@ class UserIntegrationTest {
       assertThat(followersResult)
               .hasStatus(HttpStatus.OK);
 
-      assertThat(followersResult).bodyJson()
-              .isEqualTo("[]");
+      assertEmptyUserPage(followersResult);
 
       MvcTestResult followingResult = mockMvc.get()
               .uri("/users/{id}/following", scenario.requesterId())
@@ -1022,8 +1031,7 @@ class UserIntegrationTest {
       assertThat(followingResult)
               .hasStatus(HttpStatus.OK);
 
-      assertThat(followingResult).bodyJson()
-              .isEqualTo("[]");
+      assertEmptyUserPage(followingResult);
    }
 
    @Test
@@ -1043,12 +1051,14 @@ class UserIntegrationTest {
               .hasStatus(HttpStatus.OK);
 
       assertThat(result).bodyJson()
-              .extractingPath("$[0].uuid")
+              .extractingPath("$.content[0].uuid")
               .isEqualTo(requestId.toString());
 
       assertThat(result).bodyJson()
-              .extractingPath("$[0].requester.username")
+              .extractingPath("$.content[0].requester.username")
               .isEqualTo("mariasilva");
+
+      assertUserPageMetadata(result, 0, 1);
    }
 
    @Test
@@ -1083,7 +1093,7 @@ class UserIntegrationTest {
               .hasStatus(HttpStatus.OK);
 
       assertThat(followersResult).bodyJson()
-              .extractingPath("$[*].username")
+              .extractingPath("$.content[*].username")
               .asArray()
               .containsExactly("mariasilva");
 
@@ -1097,9 +1107,12 @@ class UserIntegrationTest {
               .hasStatus(HttpStatus.OK);
 
       assertThat(followingResult).bodyJson()
-              .extractingPath("$[*].username")
+              .extractingPath("$.content[*].username")
               .asArray()
               .containsExactly("joaosilva");
+
+      assertUserPageMetadata(followersResult, 0, 1);
+      assertUserPageMetadata(followingResult, 0, 1);
    }
 
    @Test
@@ -1190,7 +1203,9 @@ class UserIntegrationTest {
       entityManager.clear();
 
       assertThat(followRequestRepository
-              .findAllByRecipient_Uuid(scenario.recipientId()))
+              .findAllByRecipient_UuidOrderByCreatedAtDescUuidDesc(
+                      scenario.recipientId(), Pageable.unpaged()
+              ).getContent())
               .hasSize(1);
 
       assertThat(followRequestRepository.existsById(requestId))
@@ -1253,8 +1268,7 @@ class UserIntegrationTest {
       assertThat(result)
               .hasStatus(HttpStatus.OK);
 
-      assertThat(result).bodyJson()
-              .isEqualTo("[]");
+      assertEmptyUserPage(result);
    }
 
    @Test
@@ -1301,25 +1315,418 @@ class UserIntegrationTest {
               result.getResponse().getContentAsString()
       );
 
-      assertThat(body.isArray()).isTrue();
-      assertThat(body.size()).isEqualTo(2);
+      assertThat(body.path("content").isArray()).isTrue();
+      assertThat(body.path("content").size()).isEqualTo(2);
 
       assertThat(result).bodyJson()
-              .extractingPath("$[0].uuid")
+              .extractingPath("$.content[0].uuid")
               .isEqualTo(scenario.recipientId().toString());
 
       assertThat(result).bodyJson()
-              .extractingPath("$[0].username")
+              .extractingPath("$.content[0].username")
               .isEqualTo("joaosilva");
 
       assertThat(result).bodyJson()
-              .extractingPath("$[1].username")
+              .extractingPath("$.content[1].username")
               .isEqualTo("silvaana");
 
       assertThat(result).bodyJson()
-              .doesNotHavePath("$[0].password");
+              .doesNotHavePath("$.content[0].password");
 
       assertThat(result).bodyJson()
-              .doesNotHavePath("$[0].email");
+              .doesNotHavePath("$.content[0].email");
+
+      assertUserPageMetadata(result, 0, 2);
+   }
+
+   private void assertUserPageMetadata(
+           MvcTestResult result,
+           int pageNumber,
+           int totalElements
+   ) {
+      assertThat(result).bodyJson()
+              .extractingPath("$.page.number")
+              .isEqualTo(pageNumber);
+
+      assertThat(result).bodyJson()
+              .extractingPath("$.page.size")
+              .isEqualTo(USER_PAGE_SIZE);
+
+      assertThat(result).bodyJson()
+              .extractingPath("$.page.totalElements")
+              .isEqualTo(totalElements);
+
+      assertThat(result).bodyJson()
+              .extractingPath("$.page.totalPages")
+              .isEqualTo((totalElements + USER_PAGE_SIZE - 1) / USER_PAGE_SIZE);
+   }
+
+   private void assertEmptyUserPage(MvcTestResult result) {
+      assertThat(result).bodyJson()
+              .extractingPath("$.content")
+              .asArray()
+              .isEmpty();
+
+      assertUserPageMetadata(result, 0, 0);
+   }
+
+   private MvcTestResult assertUserPage(
+           String token,
+           String endpoint,
+           int pageNumber,
+           int totalElements,
+           String contentPath,
+           List<String> expectedValues
+   ) {
+      MvcTestResult result = mockMvc.get()
+              .uri(endpoint)
+              .param("page", String.valueOf(pageNumber))
+              .header("Authorization", "Bearer " + token)
+              .exchange();
+
+      assertThat(result).hasStatus(HttpStatus.OK);
+
+      if (expectedValues.isEmpty()) {
+         assertThat(result).bodyJson()
+                 .extractingPath("$.content")
+                 .asArray()
+                 .isEmpty();
+      } else {
+         assertThat(result).bodyJson()
+                 .extractingPath(contentPath)
+                 .asArray()
+                 .containsExactlyElementsOf(expectedValues);
+      }
+
+      assertUserPageMetadata(result, pageNumber, totalElements);
+      return result;
+   }
+
+   private void assertTwoUserPages(
+           String token,
+           String endpoint,
+           String contentPath,
+           List<String> expectedValues
+   ) {
+      assertThat(expectedValues).hasSize(USER_PAGE_SIZE + 1);
+
+      assertUserPage(token, endpoint, 0, expectedValues.size(), contentPath,
+              expectedValues.subList(0, USER_PAGE_SIZE));
+
+      assertUserPage(token, endpoint, 1, expectedValues.size(), contentPath,
+              expectedValues.subList(USER_PAGE_SIZE, expectedValues.size()));
+
+      assertUserPage(token, endpoint, 2, expectedValues.size(), contentPath,
+              List.of());
+   }
+
+   private record PaginationAccount(UUID uuid, String token) {}
+
+   private PaginationAccount createPaginationAccount(
+           String username,
+           PrivacyTypes privacy
+   ) throws Exception {
+      CreateUserDTO dto = new CreateUserDTO(
+              "Usuario Teste",
+              username + "@example.com",
+              username,
+              "Password123#",
+              privacy
+      );
+
+      String token = createUserAndGetToken(dto);
+
+      User user = repository.findByEmailOrUsername(
+              dto.email(), dto.username()
+      ).orElseThrow();
+
+      return new PaginationAccount(user.getUuid(), token);
+   }
+
+   private User persistPaginationUser(String username) {
+      User user = new User();
+      user.setName("Usuario Teste");
+      user.setUsername(username);
+      user.setEmail(username + "@example.com");
+      user.setPassword("Password123#");
+      user.setPrivacy(PrivacyTypes.PUBLIC);
+      user.setEmailVerified(true);
+
+      return repository.saveAndFlush(user);
+   }
+
+   private void flushAndClear() {
+      entityManager.flush();
+      entityManager.clear();
+   }
+
+   @Test
+   void shouldPaginateSearchResultsWithoutReturningAuthenticatedUser()
+           throws Exception {
+      PaginationAccount requester = createPaginationAccount(
+              "mammothowner", PrivacyTypes.PUBLIC
+      );
+
+      List<String> expectedUsernames = new ArrayList<>();
+
+      for (int i = USER_PAGE_SIZE; i >= 0; i--) {
+         String username = String.format("mammoth%02d", i);
+         persistPaginationUser(username);
+         expectedUsernames.add(username);
+      }
+
+      persistPaginationUser("unrelateduser");
+
+      expectedUsernames.sort(String::compareTo);
+      flushAndClear();
+
+      String endpoint = "/users/search?query=MAMMOTH";
+
+      assertTwoUserPages(requester.token(), endpoint,
+              "$.content[*].username", expectedUsernames);
+   }
+
+   @Test
+   void shouldReturnEmptyPageForInvalidSearchQuery()
+           throws Exception {
+      PaginationAccount requester = createPaginationAccount(
+              "searchowner", PrivacyTypes.PUBLIC
+      );
+
+      persistPaginationUser("searchtarget");
+      flushAndClear();
+
+      MvcTestResult result = mockMvc.get()
+              .uri("/users/search")
+              .param("query", "s")
+              .param("page", "1")
+              .header("Authorization", "Bearer " + requester.token())
+              .exchange();
+
+      assertThat(result).hasStatus(HttpStatus.OK);
+
+      assertThat(result).bodyJson()
+              .extractingPath("$.content")
+              .asArray()
+              .isEmpty();
+
+      assertUserPageMetadata(result, 1, 0);
+   }
+
+   @Test
+   void shouldPaginateFollowersInUsernameOrder()
+           throws Exception {
+      PaginationAccount account = createPaginationAccount(
+              "followersowner", PrivacyTypes.PUBLIC
+      );
+
+      User owner = repository.findById(account.uuid()).orElseThrow();
+
+      List<String> expectedUsernames = new ArrayList<>();
+
+      for (int i = USER_PAGE_SIZE; i >= 0; i--) {
+         String username = String.format("follower%02d", i);
+         User follower = persistPaginationUser(username);
+
+         owner.getFollowers().add(follower);
+         follower.getFollowing().add(owner);
+         expectedUsernames.add(username);
+      }
+
+      persistPaginationUser("notafollower");
+      repository.saveAndFlush(owner);
+
+      expectedUsernames.sort(String::compareTo);
+      flushAndClear();
+
+      assertTwoUserPages(account.token(),
+              "/users/" + account.uuid() + "/followers",
+              "$.content[*].username", expectedUsernames);
+   }
+
+   @Test
+   void shouldPaginateFollowingInUsernameOrder()
+           throws Exception {
+      PaginationAccount account = createPaginationAccount(
+              "followingowner", PrivacyTypes.PUBLIC
+      );
+
+      User owner = repository.findById(account.uuid()).orElseThrow();
+
+      List<String> expectedUsernames = new ArrayList<>();
+
+      for (int i = USER_PAGE_SIZE; i >= 0; i--) {
+         String username = String.format("following%02d", i);
+         User followed = persistPaginationUser(username);
+
+         followed.getFollowers().add(owner);
+         owner.getFollowing().add(followed);
+         repository.saveAndFlush(followed);
+
+         expectedUsernames.add(username);
+      }
+
+      persistPaginationUser("notbeingfollowed");
+
+      expectedUsernames.sort(String::compareTo);
+      flushAndClear();
+
+      assertTwoUserPages(account.token(),
+              "/users/" + account.uuid() + "/following",
+              "$.content[*].username", expectedUsernames);
+   }
+
+   @Test
+   void shouldPaginateOnlyReceivedFollowRequestsInDescendingCreationOrder()
+           throws Exception {
+      PaginationAccount account = createPaginationAccount(
+              "requestsowner", PrivacyTypes.PRIVATE
+      );
+
+      PaginationAccount anotherAccount = createPaginationAccount(
+              "otherrecipient", PrivacyTypes.PRIVATE
+      );
+
+      User recipient = repository.findById(account.uuid()).orElseThrow();
+      User otherRecipient = repository.findById(anotherAccount.uuid()).orElseThrow();
+
+      List<FollowRequest> requests = new ArrayList<>();
+
+      for (int i = 0; i <= USER_PAGE_SIZE; i++) {
+         User requester = persistPaginationUser(
+                 String.format("requester%02d", i)
+         );
+
+         FollowRequest request = FollowRequest.builder()
+                 .requester(requester)
+                 .recipient(recipient)
+                 .build();
+
+         requests.add(request);
+      }
+
+      List<UUID> requestIds = followRequestRepository.saveAllAndFlush(requests)
+              .stream()
+              .map(FollowRequest::getUuid)
+              .toList();
+
+      User differentRequester = persistPaginationUser("otherrequester");
+
+      followRequestRepository.saveAndFlush(
+              FollowRequest.builder()
+                      .requester(differentRequester)
+                      .recipient(otherRecipient)
+                      .build()
+      );
+
+      followRequestRepository.saveAndFlush(
+              FollowRequest.builder()
+                      .requester(recipient)
+                      .recipient(otherRecipient)
+                      .build()
+      );
+
+      flushAndClear();
+
+      List<String> expectedIds = followRequestRepository.findAllById(requestIds)
+              .stream()
+              .sorted(Comparator.comparing(FollowRequest::getCreatedAt)
+                      .thenComparing(request -> request.getUuid().toString())
+                      .reversed())
+              .map(request -> request.getUuid().toString())
+              .toList();
+
+      assertTwoUserPages(account.token(), "/users/me/follow-requests",
+              "$.content[*].uuid", expectedIds);
+   }
+
+   @Test
+   void shouldReturnFollowingAndRequestedIdsAndUpdateAfterApproval()
+           throws Exception {
+      FollowScenario scenario = createFollowScenario();
+
+      PaginationAccount publicAccount = createPaginationAccount(
+              "publictarget", PrivacyTypes.PUBLIC
+      );
+
+      MvcTestResult followResult = mockMvc.post()
+              .uri("/users/{id}/follow", publicAccount.uuid())
+              .header("Authorization", "Bearer " + scenario.requesterToken())
+              .exchange();
+
+      assertThat(followResult).hasStatus(HttpStatus.NO_CONTENT);
+      flushAndClear();
+
+      UUID requestId = sendFollowRequest(scenario);
+
+      MvcTestResult pendingResult = mockMvc.get()
+              .uri("/users/me/follow-status")
+              .header("Authorization", "Bearer " + scenario.requesterToken())
+              .exchange();
+
+      assertThat(pendingResult).hasStatus(HttpStatus.OK);
+
+      assertThat(pendingResult).bodyJson()
+              .extractingPath("$.following")
+              .asArray()
+              .containsExactly(publicAccount.uuid().toString());
+
+      assertThat(pendingResult).bodyJson()
+              .extractingPath("$.requested")
+              .asArray()
+              .containsExactly(scenario.recipientId().toString());
+
+      MvcTestResult approvalResult = mockMvc.post()
+              .uri("/users/me/follow-requests/{id}/accept", requestId)
+              .header("Authorization", "Bearer " + scenario.recipientToken())
+              .exchange();
+
+      assertThat(approvalResult).hasStatus(HttpStatus.NO_CONTENT);
+      flushAndClear();
+
+      MvcTestResult approvedResult = mockMvc.get()
+              .uri("/users/me/follow-status")
+              .header("Authorization", "Bearer " + scenario.requesterToken())
+              .exchange();
+
+      assertThat(approvedResult).hasStatus(HttpStatus.OK);
+
+      assertThat(approvedResult).bodyJson()
+              .extractingPath("$.following")
+              .asArray()
+              .containsExactlyInAnyOrder(
+                      publicAccount.uuid().toString(),
+                      scenario.recipientId().toString()
+              );
+
+      assertThat(approvedResult).bodyJson()
+              .extractingPath("$.requested")
+              .asArray()
+              .isEmpty();
+
+      MvcTestResult unfollowResult = mockMvc.post()
+              .uri("/users/{id}/unfollow", scenario.recipientId())
+              .header("Authorization", "Bearer " + scenario.requesterToken())
+              .exchange();
+
+      assertThat(unfollowResult).hasStatus(HttpStatus.NO_CONTENT);
+      flushAndClear();
+
+      MvcTestResult finalResult = mockMvc.get()
+              .uri("/users/me/follow-status")
+              .header("Authorization", "Bearer " + scenario.requesterToken())
+              .exchange();
+
+      assertThat(finalResult).hasStatus(HttpStatus.OK);
+
+      assertThat(finalResult).bodyJson()
+              .extractingPath("$.following")
+              .asArray()
+              .containsExactly(publicAccount.uuid().toString());
+
+      assertThat(finalResult).bodyJson()
+              .extractingPath("$.requested")
+              .asArray()
+              .isEmpty();
    }
 }

@@ -18,6 +18,9 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+
 import java.util.Set;
 import java.util.UUID;
 
@@ -115,8 +118,8 @@ class TagRepositoryTest {
 
         flushAndClear();
 
-        Set<Tag> result = repository.findAllByCreatedBy_Uuid(
-                user.getUuid()
+        Page<Tag> result = repository.findAllByCreatedBy_UuidOrderByIdAsc(
+                user.getUuid(), PageRequest.of(0, 20)
         );
 
         assertThat(result)
@@ -128,7 +131,7 @@ class TagRepositoryTest {
     }
 
     @Test
-    void shouldReturnEmptySetWhenUserHasNoTags() {
+    void shouldReturnEmptyPageWhenUserHasNoTags() {
         createTag(
                 "Outono", "leaf", TagType.PRIVATE, anotherUser
         );
@@ -139,23 +142,23 @@ class TagRepositoryTest {
 
         flushAndClear();
 
-        Set<Tag> result = repository.findAllByCreatedBy_Uuid(
-                user.getUuid()
+        Page<Tag> result = repository.findAllByCreatedBy_UuidOrderByIdAsc(
+                user.getUuid(), PageRequest.of(0, 20)
         );
 
         assertThat(result).isEmpty();
     }
 
     @Test
-    void shouldReturnEmptySetForNonexistentUser() {
+    void shouldReturnEmptyPageForNonexistentUser() {
         createTag(
                 "Outono", "leaf", TagType.PRIVATE, user
         );
 
         flushAndClear();
 
-        Set<Tag> result = repository.findAllByCreatedBy_Uuid(
-                UUID.randomUUID()
+        Page<Tag> result = repository.findAllByCreatedBy_UuidOrderByIdAsc(
+                UUID.randomUUID(), PageRequest.of(0, 20)
         );
 
         assertThat(result).isEmpty();
@@ -173,8 +176,8 @@ class TagRepositoryTest {
 
         flushAndClear();
 
-        Set<Tag> result = repository.findAllByCreatedBy_Uuid(
-                user.getUuid()
+        Page<Tag> result = repository.findAllByCreatedBy_UuidOrderByIdAsc(
+                user.getUuid(), PageRequest.of(0, 20)
         );
 
         assertThat(result)
@@ -212,7 +215,9 @@ class TagRepositoryTest {
 
         flushAndClear();
 
-        Set<Tag> result = repository.findAllByVisibility(visibility);
+        Page<Tag> result = repository.findAllByVisibilityOrderByIdAsc(
+                visibility, PageRequest.of(0, 20)
+        );
 
         assertThat(result)
                 .extracting(Tag::getId)
@@ -265,7 +270,7 @@ class TagRepositoryTest {
             value = TagType.class,
             names = {"PRIVATE", "COMMUNITY"}
     )
-    void shouldReturnEmptySetWhenRequestedVisibilityHasNoTags(
+    void shouldReturnEmptyPageWhenRequestedVisibilityHasNoTags(
             TagType visibility
     ) {
         TagType otherVisibility = visibility == TagType.PRIVATE
@@ -278,7 +283,9 @@ class TagRepositoryTest {
 
         flushAndClear();
 
-        Set<Tag> result = repository.findAllByVisibility(visibility);
+        Page<Tag> result = repository.findAllByVisibilityOrderByIdAsc(
+                visibility, PageRequest.of(0, 20)
+        );
 
         assertThat(result).isEmpty();
     }
@@ -452,5 +459,54 @@ class TagRepositoryTest {
         assertThat(repository.existsByCreatedBy_UuidAndName(
                 user.getUuid(), "Outono"
         )).isFalse();
+    }
+    @Test
+    void shouldPaginateTagsCreatedByUser() {
+        Tag first = createTag("First", "leaf", TagType.PRIVATE, user);
+        Tag second = createTag("Second", "heart", TagType.COMMUNITY, user);
+        Tag third = createTag("Third", "sun", TagType.PRIVATE, user);
+        createTag("Other", "leaf", TagType.PRIVATE, anotherUser);
+        flushAndClear();
+
+        Page<Tag> firstPage = repository.findAllByCreatedBy_UuidOrderByIdAsc(
+                user.getUuid(), PageRequest.of(0, 2)
+        );
+        Page<Tag> secondPage = repository.findAllByCreatedBy_UuidOrderByIdAsc(
+                user.getUuid(), PageRequest.of(1, 2)
+        );
+
+        assertThat(firstPage.getContent()).extracting(Tag::getId)
+                .containsExactly(first.getId(), second.getId());
+        assertThat(firstPage.getTotalElements()).isEqualTo(3);
+        assertThat(firstPage.getTotalPages()).isEqualTo(2);
+        assertThat(firstPage.hasNext()).isTrue();
+        assertThat(secondPage.getContent()).extracting(Tag::getId)
+                .containsExactly(third.getId());
+        assertThat(secondPage.isLast()).isTrue();
+    }
+
+    @Test
+    void shouldPaginateCommunityTagsAcrossUsers() {
+        Tag first = createTag("First", "leaf", TagType.COMMUNITY, user);
+        Tag second = createTag("Second", "heart", TagType.COMMUNITY, anotherUser);
+        Tag third = createTag("Third", "sun", TagType.COMMUNITY, user);
+        createTag("Private", "leaf", TagType.PRIVATE, user);
+        flushAndClear();
+
+        Page<Tag> firstPage = repository.findAllByVisibilityOrderByIdAsc(
+                TagType.COMMUNITY, PageRequest.of(0, 2)
+        );
+        Page<Tag> secondPage = repository.findAllByVisibilityOrderByIdAsc(
+                TagType.COMMUNITY, PageRequest.of(1, 2)
+        );
+
+        assertThat(firstPage.getContent()).extracting(Tag::getId)
+                .containsExactly(first.getId(), second.getId());
+        assertThat(firstPage.getTotalElements()).isEqualTo(3);
+        assertThat(firstPage.getTotalPages()).isEqualTo(2);
+        assertThat(firstPage.hasNext()).isTrue();
+        assertThat(secondPage.getContent()).extracting(Tag::getId)
+                .containsExactly(third.getId());
+        assertThat(secondPage.isLast()).isTrue();
     }
 }

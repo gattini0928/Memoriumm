@@ -1,5 +1,6 @@
 package com.memoriumm.repositories;
 
+import com.memoriumm.entities.Comment;
 import com.memoriumm.entities.Memory;
 import com.memoriumm.entities.User;
 import com.memoriumm.enums.PrivacyTypes;
@@ -9,13 +10,18 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.*;
 
@@ -107,18 +113,20 @@ class MemoryRepositoryTest {
         return repository.findForYouMemories(
                 viewerID,
                 PrivacyTypes.PUBLIC,
-                PrivacyTypes.PUBLIC
-        );
+                PrivacyTypes.PUBLIC,
+                PageRequest.of(0, 10)
+        ).getContent();
     }
 
     private List<Memory> findFollowing(UUID viewerID) {
         flushAndClear();
 
         return repository
-                .findAllByVisibilityAndUser_Followers_UuidOrderByCreatedAtDesc(
+                .findAllByVisibilityAndUser_Followers_UuidOrderByCreatedAtDescUuidDesc(
                         PrivacyTypes.PUBLIC,
-                        viewerID
-                );
+                        viewerID,
+                        PageRequest.of(0, 10)
+                ).getContent();
     }
 
     @Test
@@ -298,9 +306,10 @@ class MemoryRepositoryTest {
         flushAndClear();
 
         assertThat(
-                repository.findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDesc(
-                        user.getUuid()
-                )
+                repository.findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDescUuidDesc(
+                        user.getUuid(),
+                        PageRequest.of(0, 10)
+                ).getContent()
         ).extracting(Memory::getUuid)
                 .containsExactly(pinned.getUuid());
     }
@@ -325,9 +334,10 @@ class MemoryRepositoryTest {
         flushAndClear();
 
         assertThat(
-                repository.findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDesc(
-                        user.getUuid()
-                )
+                repository.findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDescUuidDesc(
+                        user.getUuid(),
+                        PageRequest.of(0, 10)
+                ).getContent()
         ).extracting(Memory::getUuid)
                 .containsExactly(pinned.getUuid());
     }
@@ -356,9 +366,10 @@ class MemoryRepositoryTest {
         flushAndClear();
 
         assertThat(
-                repository.findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDesc(
-                        user.getUuid()
-                )
+                repository.findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDescUuidDesc(
+                        user.getUuid(),
+                        PageRequest.of(0, 10)
+                ).getContent()
         ).extracting(Memory::getUuid)
                 .containsExactly(
                         newest.getUuid(),
@@ -386,9 +397,10 @@ class MemoryRepositoryTest {
         flushAndClear();
 
         assertThat(
-                repository.findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDesc(
-                        user.getUuid()
-                )
+                repository.findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDescUuidDesc(
+                        user.getUuid(),
+                        PageRequest.of(0, 10)
+                ).getContent()
         ).extracting(Memory::getUuid)
                 .containsExactly(
                         privateMemory.getUuid(),
@@ -408,18 +420,20 @@ class MemoryRepositoryTest {
         flushAndClear();
 
         assertThat(
-                repository.findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDesc(
-                        user.getUuid()
-                )
+                repository.findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDescUuidDesc(
+                        user.getUuid(),
+                        PageRequest.of(0, 10)
+                ).getContent()
         ).isEmpty();
     }
 
     @Test
     void shouldReturnEmptyPinnedListWhenUserDoesNotExist() {
         assertThat(
-                repository.findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDesc(
-                        UUID.randomUUID()
-                )
+                repository.findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDescUuidDesc(
+                        UUID.randomUUID(),
+                        PageRequest.of(0, 10)
+                ).getContent()
         ).isEmpty();
     }
 
@@ -814,5 +828,561 @@ class MemoryRepositoryTest {
         assertThat(findFollowing(viewer.getUuid()))
                 .extracting(Memory::getUuid)
                 .containsExactly(memory.getUuid());
+    }
+
+    private void assertPage(
+            Page<Memory> page,
+            int number,
+            int size,
+            long totalElements,
+            UUID... expectedIds
+    ) {
+        assertThat(page.getNumber()).isEqualTo(number);
+        assertThat(page.getSize()).isEqualTo(size);
+        assertThat(page.getTotalElements()).isEqualTo(totalElements);
+        assertThat(page.getTotalPages())
+                .isEqualTo((int) ((totalElements + size - 1) / size));
+        assertThat(page.getNumberOfElements()).isEqualTo(expectedIds.length);
+        assertThat(page.hasNext()).isEqualTo(number + 1 < page.getTotalPages());
+        assertThat(page.getContent())
+                .extracting(Memory::getUuid)
+                .containsExactly(expectedIds);
+    }
+
+    private void assertThreeMemoriesAcrossPages(
+            Function<Pageable, Page<Memory>> query,
+            Memory newest,
+            Memory firstTie,
+            Memory secondTie
+    ) {
+        List<UUID> tieIds = List.of(firstTie.getUuid(), secondTie.getUuid())
+                .stream()
+                .sorted(Comparator.comparing(UUID::toString).reversed())
+                .toList();
+
+        assertPage(
+                query.apply(PageRequest.of(0, 2)),
+                0, 2, 3,
+                newest.getUuid(), tieIds.getFirst()
+        );
+
+        assertPage(
+                query.apply(PageRequest.of(1, 2)),
+                1, 2, 3,
+                tieIds.getLast()
+        );
+
+        assertPage(query.apply(PageRequest.of(2, 2)), 2, 2, 3);
+    }
+
+    private void favoriteMemories(User user, Memory... memories) {
+        user.getFavorites().addAll(List.of(memories));
+        userRepository.saveAndFlush(user);
+    }
+
+    private void createComment(User author, Memory memory) {
+        Comment comment = new Comment();
+        comment.setUser(author);
+        comment.setMemory(memory);
+        comment.setText("Uma memória especial!");
+        comment.setCreatedAt(LocalDateTime.now());
+
+        entityManager.persist(comment);
+    }
+
+    @Test
+    void shouldPaginateOwnMemoriesOrderedByCreatedAtAndUuidDesc() {
+        User owner = createUser(PrivacyTypes.PRIVATE);
+        User other = createUser(PrivacyTypes.PUBLIC);
+
+        LocalDateTime time = LocalDateTime.now().withNano(0);
+
+        Memory firstTie = createMemory(
+                owner, "Primeira", PrivacyTypes.PRIVATE, true, time.minusDays(1)
+        );
+
+        Memory secondTie = createMemory(
+                owner, "Segunda", PrivacyTypes.PUBLIC, false, time.minusDays(1)
+        );
+
+        Memory newest = createMemory(
+                owner, "Recente", PrivacyTypes.PUBLIC, false, time
+        );
+
+        createMemory(other, "Outra memória", PrivacyTypes.PUBLIC, true, time);
+
+        flushAndClear();
+
+        assertThreeMemoriesAcrossPages(
+                pageable -> repository.findAllByUser_UuidOrderByCreatedAtDescUuidDesc(
+                        owner.getUuid(), pageable
+                ),
+                newest, firstTie, secondTie
+        );
+    }
+
+    @Test
+    void shouldReturnEmptyOwnMemoryPageWhenUserHasNoMemories() {
+        User owner = createUser(PrivacyTypes.PUBLIC);
+
+        flushAndClear();
+
+        assertPage(
+                repository.findAllByUser_UuidOrderByCreatedAtDescUuidDesc(
+                        owner.getUuid(), PageRequest.of(0, 10)
+                ),
+                0, 10, 0
+        );
+    }
+
+    @Test
+    void shouldReturnEmptyOwnMemoryPageWhenUserDoesNotExist() {
+        assertPage(
+                repository.findAllByUser_UuidOrderByCreatedAtDescUuidDesc(
+                        UUID.randomUUID(), PageRequest.of(0, 10)
+                ),
+                0, 10, 0
+        );
+    }
+
+    @Test
+    void shouldPaginateOnlyPinnedMemoriesOrderedByCreatedAtAndUuidDesc() {
+        User owner = createUser(PrivacyTypes.PRIVATE);
+        User other = createUser(PrivacyTypes.PUBLIC);
+
+        LocalDateTime time = LocalDateTime.now().withNano(0);
+
+        Memory firstTie = createMemory(
+                owner, "Primeira", PrivacyTypes.PRIVATE, true, time.minusDays(1)
+        );
+
+        Memory secondTie = createMemory(
+                owner, "Segunda", PrivacyTypes.PUBLIC, true, time.minusDays(1)
+        );
+
+        Memory newest = createMemory(
+                owner, "Recente", PrivacyTypes.PUBLIC, true, time
+        );
+
+        createMemory(owner, "Não fixada", PrivacyTypes.PUBLIC, false, time);
+        createMemory(other, "Outra fixada", PrivacyTypes.PUBLIC, true, time);
+
+        flushAndClear();
+
+        assertThreeMemoriesAcrossPages(
+                pageable -> repository.findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDescUuidDesc(
+                        owner.getUuid(), pageable
+                ),
+                newest, firstTie, secondTie
+        );
+    }
+
+    @Test
+    void shouldRankForYouMemoriesByEngagementAndFollowingBonus() {
+        User viewer = createUser(PrivacyTypes.PUBLIC);
+        User author = createUser(PrivacyTypes.PUBLIC);
+        User followed = createUser(PrivacyTypes.PUBLIC);
+        User anotherUser = createUser(PrivacyTypes.PUBLIC);
+
+        followUser(viewer, followed);
+
+        LocalDateTime time = LocalDateTime.now().withNano(0);
+
+        Memory combined = createMemory(
+                author, "Curtida, hype e comentário", PrivacyTypes.PUBLIC, false, time.minusDays(9)
+        );
+
+        Memory followedMemory = createMemory(
+                followed, "Memória de seguido", PrivacyTypes.PUBLIC, false, time.minusDays(8)
+        );
+
+        Memory hypeAndComment = createMemory(
+                author, "Hype e comentário", PrivacyTypes.PUBLIC, false, time.minusDays(7)
+        );
+
+        Memory threeLikes = createMemory(
+                author, "Três curtidas", PrivacyTypes.PUBLIC, false, time.minusDays(6)
+        );
+
+        Memory hyped = createMemory(
+                author, "Um hype", PrivacyTypes.PUBLIC, false, time.minusDays(5)
+        );
+
+        Memory twoLikes = createMemory(
+                author, "Duas curtidas", PrivacyTypes.PUBLIC, false, time.minusDays(4)
+        );
+
+        Memory commented = createMemory(
+                author, "Um comentário", PrivacyTypes.PUBLIC, false, time.minusDays(3)
+        );
+
+        Memory liked = createMemory(
+                author, "Uma curtida", PrivacyTypes.PUBLIC, false, time.minusDays(2)
+        );
+
+        Memory unengaged = createMemory(
+                author, "Sem interações", PrivacyTypes.PUBLIC, false, time
+        );
+
+        combined.getLikes().add(viewer);
+        combined.getAutumnHypes().add(viewer);
+        createComment(viewer, combined);
+
+        hypeAndComment.getAutumnHypes().add(viewer);
+        createComment(viewer, hypeAndComment);
+
+        threeLikes.getLikes().addAll(List.of(viewer, author, anotherUser));
+        hyped.getAutumnHypes().add(viewer);
+        twoLikes.getLikes().addAll(List.of(viewer, anotherUser));
+        createComment(viewer, commented);
+        liked.getLikes().add(viewer);
+
+        flushAndClear();
+
+        assertPage(
+                repository.findForYouMemories(
+                        viewer.getUuid(), PrivacyTypes.PUBLIC, PrivacyTypes.PUBLIC,
+                        PageRequest.of(0, 4)
+                ),
+                0, 4, 9,
+                combined.getUuid(),
+                hypeAndComment.getUuid(),
+                followedMemory.getUuid(),
+                hyped.getUuid()
+        );
+
+        assertPage(
+                repository.findForYouMemories(
+                        viewer.getUuid(), PrivacyTypes.PUBLIC, PrivacyTypes.PUBLIC,
+                        PageRequest.of(1, 4)
+                ),
+                1, 4, 9,
+                threeLikes.getUuid(),
+                commented.getUuid(),
+                twoLikes.getUuid(),
+                liked.getUuid()
+        );
+
+        assertPage(
+                repository.findForYouMemories(
+                        viewer.getUuid(), PrivacyTypes.PUBLIC, PrivacyTypes.PUBLIC,
+                        PageRequest.of(2, 4)
+                ),
+                2, 4, 9,
+                unengaged.getUuid()
+        );
+    }
+
+    @Test
+    void shouldPaginateForYouMemoriesWithStableTieBreakerAndPrivacyFiltering() {
+        User viewer = createUser(PrivacyTypes.PUBLIC);
+        User publicAuthor = createUser(PrivacyTypes.PUBLIC);
+        User hiddenAuthor = createUser(PrivacyTypes.PRIVATE);
+
+        LocalDateTime time = LocalDateTime.now().withNano(0);
+
+        Memory firstTie = createMemory(
+                publicAuthor, "Primeira", PrivacyTypes.PUBLIC, false, time.minusDays(1)
+        );
+
+        Memory secondTie = createMemory(
+                publicAuthor, "Segunda", PrivacyTypes.PUBLIC, true, time.minusDays(1)
+        );
+
+        Memory newest = createMemory(
+                viewer, "Recente", PrivacyTypes.PUBLIC, false, time
+        );
+
+        createMemory(publicAuthor, "Privada", PrivacyTypes.PRIVATE, false, time);
+        createMemory(hiddenAuthor, "Inacessível", PrivacyTypes.PUBLIC, false, time);
+        createMemory(viewer, "Minha privada", PrivacyTypes.PRIVATE, false, time);
+
+        flushAndClear();
+
+        assertThreeMemoriesAcrossPages(
+                pageable -> repository.findForYouMemories(
+                        viewer.getUuid(), PrivacyTypes.PUBLIC, PrivacyTypes.PUBLIC, pageable
+                ),
+                newest, firstTie, secondTie
+        );
+    }
+
+    @Test
+    void shouldPaginateFollowingFeedWithStableTieBreakerAndVisibilityFiltering() {
+        User viewer = createUser(PrivacyTypes.PUBLIC);
+        User author = createUser(PrivacyTypes.PRIVATE);
+        User other = createUser(PrivacyTypes.PUBLIC);
+
+        followUser(viewer, author);
+
+        LocalDateTime time = LocalDateTime.now().withNano(0);
+
+        Memory firstTie = createMemory(
+                author, "Primeira", PrivacyTypes.PUBLIC, false, time.minusDays(1)
+        );
+
+        Memory secondTie = createMemory(
+                author, "Segunda", PrivacyTypes.PUBLIC, true, time.minusDays(1)
+        );
+
+        Memory newest = createMemory(
+                author, "Recente", PrivacyTypes.PUBLIC, false, time
+        );
+
+        createMemory(author, "Privada", PrivacyTypes.PRIVATE, false, time);
+        createMemory(other, "Não seguido", PrivacyTypes.PUBLIC, false, time);
+        createMemory(viewer, "Minha memória", PrivacyTypes.PUBLIC, false, time);
+
+        flushAndClear();
+
+        assertThreeMemoriesAcrossPages(
+                pageable -> repository.findAllByVisibilityAndUser_Followers_UuidOrderByCreatedAtDescUuidDesc(
+                        PrivacyTypes.PUBLIC, viewer.getUuid(), pageable
+                ),
+                newest, firstTie, secondTie
+        );
+    }
+
+    @Test
+    void shouldReturnPublicAndPrivateProfileMemoriesToTheirOwner() {
+        User owner = createUser(PrivacyTypes.PRIVATE);
+        User other = createUser(PrivacyTypes.PUBLIC);
+
+        LocalDateTime time = LocalDateTime.now().withNano(0);
+
+        Memory publicMemory = createMemory(
+                owner, "Pública", PrivacyTypes.PUBLIC, false, time.minusDays(1)
+        );
+
+        Memory privateMemory = createMemory(
+                owner, "Privada", PrivacyTypes.PRIVATE, false, time
+        );
+
+        createMemory(other, "Outra memória", PrivacyTypes.PUBLIC, false, time);
+
+        flushAndClear();
+
+        assertPage(
+                repository.findVisibleProfileMemories(
+                        owner.getUuid(), owner.getUuid(), PrivacyTypes.PUBLIC,
+                        PageRequest.of(0, 10)
+                ),
+                0, 10, 2, privateMemory.getUuid(), publicMemory.getUuid()
+        );
+    }
+
+    @Test
+    void shouldReturnOnlyPublicMemoriesOnPublicProfileForAnotherUser() {
+        User viewer = createUser(PrivacyTypes.PUBLIC);
+        User author = createUser(PrivacyTypes.PUBLIC);
+
+        LocalDateTime time = LocalDateTime.now().withNano(0);
+
+        Memory publicMemory = createMemory(
+                author, "Pública", PrivacyTypes.PUBLIC, false, time.minusDays(1)
+        );
+
+        createMemory(author, "Privada", PrivacyTypes.PRIVATE, true, time);
+        createMemory(viewer, "Outra memória", PrivacyTypes.PUBLIC, false, time);
+
+        flushAndClear();
+
+        assertPage(
+                repository.findVisibleProfileMemories(
+                        author.getUuid(), viewer.getUuid(), PrivacyTypes.PUBLIC,
+                        PageRequest.of(0, 10)
+                ),
+                0, 10, 1, publicMemory.getUuid()
+        );
+    }
+
+    @Test
+    void shouldReturnEmptyProfilePageWhenPrivateAuthorIsNotFollowed() {
+        User viewer = createUser(PrivacyTypes.PUBLIC);
+        User author = createUser(PrivacyTypes.PRIVATE);
+
+        LocalDateTime time = LocalDateTime.now().withNano(0);
+
+        createMemory(author, "Pública", PrivacyTypes.PUBLIC, false, time);
+        createMemory(author, "Privada", PrivacyTypes.PRIVATE, false, time);
+
+        followUser(author, viewer);
+
+        flushAndClear();
+
+        assertPage(
+                repository.findVisibleProfileMemories(
+                        author.getUuid(), viewer.getUuid(), PrivacyTypes.PUBLIC,
+                        PageRequest.of(0, 10)
+                ),
+                0, 10, 0
+        );
+    }
+
+    @Test
+    void shouldPaginateVisibleProfileMemoriesOfFollowedPrivateAuthor() {
+        User viewer = createUser(PrivacyTypes.PUBLIC);
+        User author = createUser(PrivacyTypes.PRIVATE);
+        User other = createUser(PrivacyTypes.PUBLIC);
+
+        followUser(viewer, author);
+
+        LocalDateTime time = LocalDateTime.now().withNano(0);
+
+        Memory firstTie = createMemory(
+                author, "Primeira", PrivacyTypes.PUBLIC, false, time.minusDays(1)
+        );
+
+        Memory secondTie = createMemory(
+                author, "Segunda", PrivacyTypes.PUBLIC, true, time.minusDays(1)
+        );
+
+        Memory newest = createMemory(
+                author, "Recente", PrivacyTypes.PUBLIC, false, time
+        );
+
+        createMemory(author, "Privada", PrivacyTypes.PRIVATE, false, time);
+        createMemory(other, "Outra memória", PrivacyTypes.PUBLIC, false, time);
+
+        flushAndClear();
+
+        assertThreeMemoriesAcrossPages(
+                pageable -> repository.findVisibleProfileMemories(
+                        author.getUuid(), viewer.getUuid(), PrivacyTypes.PUBLIC, pageable
+                ),
+                newest, firstTie, secondTie
+        );
+    }
+
+    @Test
+    void shouldReturnEmptyProfilePageWhenAuthorDoesNotExist() {
+        User viewer = createUser(PrivacyTypes.PUBLIC);
+
+        flushAndClear();
+
+        assertPage(
+                repository.findVisibleProfileMemories(
+                        UUID.randomUUID(), viewer.getUuid(), PrivacyTypes.PUBLIC,
+                        PageRequest.of(0, 10)
+                ),
+                0, 10, 0
+        );
+    }
+
+    @Test
+    void shouldReturnEmptyFavoritePageWhenUserHasNoFavorites() {
+        User viewer = createUser(PrivacyTypes.PUBLIC);
+        User other = createUser(PrivacyTypes.PUBLIC);
+
+        Memory memory = createMemory(
+                other, "Pública", PrivacyTypes.PUBLIC, false, LocalDateTime.now()
+        );
+
+        favoriteMemories(other, memory);
+
+        flushAndClear();
+
+        assertPage(
+                repository.findVisibleFavoriteMemories(
+                        viewer.getUuid(), PrivacyTypes.PUBLIC, PageRequest.of(0, 10)
+                ),
+                0, 10, 0
+        );
+    }
+
+    @Test
+    void shouldPaginateOnlyAccessibleFavoritesBelongingToViewer() {
+        User viewer = createUser(PrivacyTypes.PRIVATE);
+        User publicAuthor = createUser(PrivacyTypes.PUBLIC);
+        User followedAuthor = createUser(PrivacyTypes.PRIVATE);
+        User unfollowedAuthor = createUser(PrivacyTypes.PRIVATE);
+
+        followUser(viewer, followedAuthor);
+
+        LocalDateTime time = LocalDateTime.now().withNano(0);
+
+        Memory firstTie = createMemory(
+                publicAuthor, "Favorita pública", PrivacyTypes.PUBLIC, false, time.minusDays(1)
+        );
+
+        Memory secondTie = createMemory(
+                followedAuthor, "Favorita de seguido", PrivacyTypes.PUBLIC, true, time.minusDays(1)
+        );
+
+        Memory newest = createMemory(
+                viewer, "Minha favorita privada", PrivacyTypes.PRIVATE, false, time
+        );
+
+        Memory privateMemory = createMemory(
+                publicAuthor, "Privada", PrivacyTypes.PRIVATE, false, time
+        );
+
+        Memory privateFollowedMemory = createMemory(
+                followedAuthor, "Privada de seguido", PrivacyTypes.PRIVATE, false, time
+        );
+
+        Memory inaccessibleMemory = createMemory(
+                unfollowedAuthor, "Inacessível", PrivacyTypes.PUBLIC, false, time
+        );
+
+        Memory notFavorited = createMemory(
+                publicAuthor, "Não favoritada pelo viewer", PrivacyTypes.PUBLIC, false, time
+        );
+
+        favoriteMemories(
+                viewer, firstTie, secondTie, newest,
+                privateMemory, privateFollowedMemory, inaccessibleMemory
+        );
+
+        favoriteMemories(publicAuthor, firstTie, notFavorited);
+
+        flushAndClear();
+
+        assertThreeMemoriesAcrossPages(
+                pageable -> repository.findVisibleFavoriteMemories(
+                        viewer.getUuid(), PrivacyTypes.PUBLIC, pageable
+                ),
+                newest, firstTie, secondTie
+        );
+    }
+
+    @Test
+    void shouldExcludeFavoriteWhenViewerLosesAccessToPrivateProfile() {
+        User viewer = createUser(PrivacyTypes.PUBLIC);
+        User author = createUser(PrivacyTypes.PRIVATE);
+
+        followUser(viewer, author);
+
+        Memory memory = createMemory(
+                author, "Favorita", PrivacyTypes.PUBLIC, false, LocalDateTime.now()
+        );
+
+        favoriteMemories(viewer, memory);
+
+        flushAndClear();
+
+        assertPage(
+                repository.findVisibleFavoriteMemories(
+                        viewer.getUuid(), PrivacyTypes.PUBLIC, PageRequest.of(0, 10)
+                ),
+                0, 10, 1, memory.getUuid()
+        );
+
+        User managedViewer = userRepository.findById(viewer.getUuid()).orElseThrow();
+        User managedAuthor = userRepository.findById(author.getUuid()).orElseThrow();
+
+        managedAuthor.getFollowers().remove(managedViewer);
+        managedViewer.getFollowing().remove(managedAuthor);
+
+        userRepository.saveAndFlush(managedAuthor);
+
+        flushAndClear();
+
+        assertPage(
+                repository.findVisibleFavoriteMemories(
+                        viewer.getUuid(), PrivacyTypes.PUBLIC, PageRequest.of(0, 10)
+                ),
+                0, 10, 0
+        );
     }
 }

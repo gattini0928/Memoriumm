@@ -15,6 +15,9 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -24,6 +27,7 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -32,7 +36,10 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
-@WebMvcTest(MemoryController.class)
+@WebMvcTest(
+        value = MemoryController.class,
+        properties = "spring.data.web.pageable.serialization-mode=via-dto"
+)
 @Import({SecurityConfig.class, GlobalExceptionHandler.class})
 class MemoryControllerTest {
 
@@ -48,6 +55,9 @@ class MemoryControllerTest {
     private UUID userID;
     private UUID memoryID;
     private MockMultipartFile photo;
+
+    private static final PageRequest FIRST_PAGE = PageRequest.of(0, 10);
+    private static final PageRequest SECOND_PAGE = PageRequest.of(1, 10);
 
     private static final String TITLE = "Uma memória de outono";
     private static final String DESCRIPTION = "Um dia especial.";
@@ -561,6 +571,29 @@ class MemoryControllerTest {
         );
     }
 
+    private void assertPageMetadata(
+            MvcTestResult result,
+            int number,
+            int totalElements,
+            int totalPages
+    ) {
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.number")
+                .isEqualTo(number);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.size")
+                .isEqualTo(10);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.totalElements")
+                .isEqualTo(totalElements);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.totalPages")
+                .isEqualTo(totalPages);
+    }
+
     @Test
     void shouldGetAllUserMemoriesSuccessfully() {
         UUID secondMemoryID = UUID.randomUUID();
@@ -568,8 +601,8 @@ class MemoryControllerTest {
         UserMemoryResponse first = createUserMemoryResponse(memoryID, true);
         UserMemoryResponse second = createUserMemoryResponse(secondMemoryID, false);
 
-        when(service.getAllUserMemories(userID))
-                .thenReturn(Set.of(first, second));
+        when(service.getAllUserMemories(userID, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(first, second), FIRST_PAGE, 2));
 
         MvcTestResult result = mockMvc.get()
                 .uri("/memories/me")
@@ -577,32 +610,33 @@ class MemoryControllerTest {
                 .exchange();
 
         assertThat(result).hasStatus(200);
+        assertPageMetadata(result, 0, 2, 1);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[*].uuid")
+                .extractingPath("$.content[*].uuid")
                 .asArray()
-                .containsExactlyInAnyOrder(
+                .containsExactly(
                         memoryID.toString(),
                         secondMemoryID.toString()
                 );
 
         assertThat(result).bodyJson()
-                .extractingPath("$[*].favorited")
+                .extractingPath("$.content[*].favorited")
                 .asArray()
-                .containsExactlyInAnyOrder(true, false);
+                .containsExactly(true, false);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[*].title")
+                .extractingPath("$.content[*].title")
                 .asArray()
                 .containsExactly(TITLE, TITLE);
 
-        verify(service).getAllUserMemories(userID);
+        verify(service).getAllUserMemories(userID, FIRST_PAGE);
     }
 
     @Test
-    void shouldReturnEmptyArrayWhenUserHasNoMemories() {
-        when(service.getAllUserMemories(userID))
-                .thenReturn(Set.of());
+    void shouldReturnEmptyPageWhenUserHasNoMemories() {
+        when(service.getAllUserMemories(userID, FIRST_PAGE))
+                .thenReturn(Page.empty(FIRST_PAGE));
 
         MvcTestResult result = mockMvc.get()
                 .uri("/memories/me")
@@ -611,9 +645,10 @@ class MemoryControllerTest {
 
         assertThat(result).hasStatus(200);
 
-        assertThat(result).bodyJson().isEqualTo("[]");
+        assertThat(result).bodyJson().extractingPath("$.content").asArray().isEmpty();
+        assertPageMetadata(result, 0, 0, 0);
 
-        verify(service).getAllUserMemories(userID);
+        verify(service).getAllUserMemories(userID, FIRST_PAGE);
     }
 
     @Test
@@ -632,8 +667,8 @@ class MemoryControllerTest {
         UUID profileUserID = UUID.randomUUID();
         MemoryResponseDTO expected = createMemoryResponse();
 
-        when(service.getAllUserProfileMemories(profileUserID, userID))
-                .thenReturn(Set.of(expected));
+        when(service.getAllUserProfileMemories(profileUserID, userID, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(expected), FIRST_PAGE, 1));
 
         MvcTestResult result = mockMvc.get()
                 .uri("/memories/user/{userID}", profileUserID)
@@ -641,32 +676,33 @@ class MemoryControllerTest {
                 .exchange();
 
         assertThat(result).hasStatus(200);
+        assertPageMetadata(result, 0, 1, 1);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[0].uuid")
+                .extractingPath("$.content[0].uuid")
                 .isEqualTo(memoryID.toString());
 
         assertThat(result).bodyJson()
-                .extractingPath("$[0].title")
+                .extractingPath("$.content[0].title")
                 .isEqualTo(TITLE);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[0].description")
+                .extractingPath("$.content[0].description")
                 .isEqualTo(DESCRIPTION);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[0].visibility")
+                .extractingPath("$.content[0].visibility")
                 .isEqualTo("PUBLIC");
 
-        verify(service).getAllUserProfileMemories(profileUserID, userID);
+        verify(service).getAllUserProfileMemories(profileUserID, userID, FIRST_PAGE);
     }
 
     @Test
     void shouldGetOwnProfileMemoriesSuccessfully() {
         MemoryResponseDTO expected = createMemoryResponse();
 
-        when(service.getAllUserProfileMemories(userID, userID))
-                .thenReturn(Set.of(expected));
+        when(service.getAllUserProfileMemories(userID, userID, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(expected), FIRST_PAGE, 1));
 
         MvcTestResult result = mockMvc.get()
                 .uri("/memories/user/{userID}", userID)
@@ -674,20 +710,21 @@ class MemoryControllerTest {
                 .exchange();
 
         assertThat(result).hasStatus(200);
+        assertPageMetadata(result, 0, 1, 1);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[0].uuid")
+                .extractingPath("$.content[0].uuid")
                 .isEqualTo(memoryID.toString());
 
-        verify(service).getAllUserProfileMemories(userID, userID);
+        verify(service).getAllUserProfileMemories(userID, userID, FIRST_PAGE);
     }
 
     @Test
-    void shouldReturnEmptyArrayWhenProfileHasNoVisibleMemories() {
+    void shouldReturnEmptyPageWhenProfileHasNoVisibleMemories() {
         UUID profileUserID = UUID.randomUUID();
 
-        when(service.getAllUserProfileMemories(profileUserID, userID))
-                .thenReturn(Set.of());
+        when(service.getAllUserProfileMemories(profileUserID, userID, FIRST_PAGE))
+                .thenReturn(Page.empty(FIRST_PAGE));
 
         MvcTestResult result = mockMvc.get()
                 .uri("/memories/user/{userID}", profileUserID)
@@ -696,16 +733,17 @@ class MemoryControllerTest {
 
         assertThat(result).hasStatus(200);
 
-        assertThat(result).bodyJson().isEqualTo("[]");
+        assertThat(result).bodyJson().extractingPath("$.content").asArray().isEmpty();
+        assertPageMetadata(result, 0, 0, 0);
 
-        verify(service).getAllUserProfileMemories(profileUserID, userID);
+        verify(service).getAllUserProfileMemories(profileUserID, userID, FIRST_PAGE);
     }
 
     @Test
     void shouldReturnNotFoundWhenProfileUserDoesNotExist() {
         UUID profileUserID = UUID.randomUUID();
 
-        when(service.getAllUserProfileMemories(profileUserID, userID))
+        when(service.getAllUserProfileMemories(profileUserID, userID, FIRST_PAGE))
                 .thenThrow(new UserNotFoundException());
 
         MvcTestResult result = mockMvc.get()
@@ -715,7 +753,7 @@ class MemoryControllerTest {
 
         assertThat(result).hasStatus(404);
 
-        verify(service).getAllUserProfileMemories(profileUserID, userID);
+        verify(service).getAllUserProfileMemories(profileUserID, userID, FIRST_PAGE);
     }
 
     @Test
@@ -747,8 +785,8 @@ class MemoryControllerTest {
     void shouldGetAllMemoriesSuccessfully() {
         MemoryResponseDTO expected = createMemoryResponse();
 
-        when(service.getAllMemories(userID))
-                .thenReturn(Set.of(expected));
+        when(service.getAllMemories(userID, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(expected), FIRST_PAGE, 1));
 
         MvcTestResult result = mockMvc.get()
                 .uri("/memories/for-you")
@@ -756,34 +794,35 @@ class MemoryControllerTest {
                 .exchange();
 
         assertThat(result).hasStatus(200);
+        assertPageMetadata(result, 0, 1, 1);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[0].uuid")
+                .extractingPath("$.content[0].uuid")
                 .isEqualTo(memoryID.toString());
 
         assertThat(result).bodyJson()
-                .extractingPath("$[0].title")
+                .extractingPath("$.content[0].title")
                 .isEqualTo(TITLE);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[0].description")
+                .extractingPath("$.content[0].description")
                 .isEqualTo(DESCRIPTION);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[0].photo")
+                .extractingPath("$.content[0].photo")
                 .isEqualTo(PHOTO_URL);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[0].visibility")
+                .extractingPath("$.content[0].visibility")
                 .isEqualTo("PUBLIC");
 
-        verify(service).getAllMemories(userID);
+        verify(service).getAllMemories(userID, FIRST_PAGE);
     }
 
     @Test
-    void shouldReturnEmptyArrayWhenForYouFeedHasNoMemories() {
-        when(service.getAllMemories(userID))
-                .thenReturn(Set.of());
+    void shouldReturnEmptyPageWhenForYouFeedHasNoMemories() {
+        when(service.getAllMemories(userID, FIRST_PAGE))
+                .thenReturn(Page.empty(FIRST_PAGE));
 
         MvcTestResult result = mockMvc.get()
                 .uri("/memories/for-you")
@@ -792,9 +831,10 @@ class MemoryControllerTest {
 
         assertThat(result).hasStatus(200);
 
-        assertThat(result).bodyJson().isEqualTo("[]");
+        assertThat(result).bodyJson().extractingPath("$.content").asArray().isEmpty();
+        assertPageMetadata(result, 0, 0, 0);
 
-        verify(service).getAllMemories(userID);
+        verify(service).getAllMemories(userID, FIRST_PAGE);
     }
 
     @Test
@@ -812,8 +852,8 @@ class MemoryControllerTest {
     void shouldGetAllFollowingMemoriesSuccessfully() {
         MemoryResponseDTO expected = createMemoryResponse();
 
-        when(service.getAllFollowingMemories(userID))
-                .thenReturn(Set.of(expected));
+        when(service.getAllFollowingMemories(userID, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(expected), FIRST_PAGE, 1));
 
         MvcTestResult result = mockMvc.get()
                 .uri("/memories/following")
@@ -821,34 +861,35 @@ class MemoryControllerTest {
                 .exchange();
 
         assertThat(result).hasStatus(200);
+        assertPageMetadata(result, 0, 1, 1);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[0].uuid")
+                .extractingPath("$.content[0].uuid")
                 .isEqualTo(memoryID.toString());
 
         assertThat(result).bodyJson()
-                .extractingPath("$[0].title")
+                .extractingPath("$.content[0].title")
                 .isEqualTo(TITLE);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[0].description")
+                .extractingPath("$.content[0].description")
                 .isEqualTo(DESCRIPTION);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[0].photo")
+                .extractingPath("$.content[0].photo")
                 .isEqualTo(PHOTO_URL);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[0].visibility")
+                .extractingPath("$.content[0].visibility")
                 .isEqualTo("PUBLIC");
 
-        verify(service).getAllFollowingMemories(userID);
+        verify(service).getAllFollowingMemories(userID, FIRST_PAGE);
     }
 
     @Test
-    void shouldReturnEmptyArrayWhenFollowingFeedHasNoMemories() {
-        when(service.getAllFollowingMemories(userID))
-                .thenReturn(Set.of());
+    void shouldReturnEmptyPageWhenFollowingFeedHasNoMemories() {
+        when(service.getAllFollowingMemories(userID, FIRST_PAGE))
+                .thenReturn(Page.empty(FIRST_PAGE));
 
         MvcTestResult result = mockMvc.get()
                 .uri("/memories/following")
@@ -857,9 +898,10 @@ class MemoryControllerTest {
 
         assertThat(result).hasStatus(200);
 
-        assertThat(result).bodyJson().isEqualTo("[]");
+        assertThat(result).bodyJson().extractingPath("$.content").asArray().isEmpty();
+        assertPageMetadata(result, 0, 0, 0);
 
-        verify(service).getAllFollowingMemories(userID);
+        verify(service).getAllFollowingMemories(userID, FIRST_PAGE);
     }
 
     @Test
@@ -877,8 +919,8 @@ class MemoryControllerTest {
     void shouldGetAllUserFavoriteMemoriesSuccessfully() {
         UserMemoryResponse expected = createUserMemoryResponse(memoryID, true);
 
-        when(service.getAllUserFavoriteMemories(userID))
-                .thenReturn(Set.of(expected));
+        when(service.getAllUserFavoriteMemories(userID, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(expected), FIRST_PAGE, 1));
 
         MvcTestResult result = mockMvc.get()
                 .uri("/memories/me/favorites")
@@ -886,26 +928,27 @@ class MemoryControllerTest {
                 .exchange();
 
         assertThat(result).hasStatus(200);
+        assertPageMetadata(result, 0, 1, 1);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[0].uuid")
+                .extractingPath("$.content[0].uuid")
                 .isEqualTo(memoryID.toString());
 
         assertThat(result).bodyJson()
-                .extractingPath("$[0].title")
+                .extractingPath("$.content[0].title")
                 .isEqualTo(TITLE);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[0].favorited")
+                .extractingPath("$.content[0].favorited")
                 .isEqualTo(true);
 
-        verify(service).getAllUserFavoriteMemories(userID);
+        verify(service).getAllUserFavoriteMemories(userID, FIRST_PAGE);
     }
 
     @Test
-    void shouldReturnEmptyArrayWhenUserHasNoFavoriteMemories() {
-        when(service.getAllUserFavoriteMemories(userID))
-                .thenReturn(Set.of());
+    void shouldReturnEmptyPageWhenUserHasNoFavoriteMemories() {
+        when(service.getAllUserFavoriteMemories(userID, FIRST_PAGE))
+                .thenReturn(Page.empty(FIRST_PAGE));
 
         MvcTestResult result = mockMvc.get()
                 .uri("/memories/me/favorites")
@@ -914,14 +957,15 @@ class MemoryControllerTest {
 
         assertThat(result).hasStatus(200);
 
-        assertThat(result).bodyJson().isEqualTo("[]");
+        assertThat(result).bodyJson().extractingPath("$.content").asArray().isEmpty();
+        assertPageMetadata(result, 0, 0, 0);
 
-        verify(service).getAllUserFavoriteMemories(userID);
+        verify(service).getAllUserFavoriteMemories(userID, FIRST_PAGE);
     }
 
     @Test
     void shouldReturnNotFoundWhenFavoriteMemoriesUserDoesNotExist() {
-        when(service.getAllUserFavoriteMemories(userID))
+        when(service.getAllUserFavoriteMemories(userID, FIRST_PAGE))
                 .thenThrow(new UserNotFoundException());
 
         MvcTestResult result = mockMvc.get()
@@ -931,7 +975,7 @@ class MemoryControllerTest {
 
         assertThat(result).hasStatus(404);
 
-        verify(service).getAllUserFavoriteMemories(userID);
+        verify(service).getAllUserFavoriteMemories(userID, FIRST_PAGE);
     }
 
     @Test
@@ -965,8 +1009,8 @@ class MemoryControllerTest {
                 Set.of()
         );
 
-        when(service.getAllUserPinnedMemories(userID))
-                .thenReturn(Set.of(expected));
+        when(service.getAllUserPinnedMemories(userID, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(expected), FIRST_PAGE, 1));
 
         MvcTestResult result = mockMvc.get()
                 .uri("/memories/me/pinned")
@@ -974,30 +1018,31 @@ class MemoryControllerTest {
                 .exchange();
 
         assertThat(result).hasStatus(200);
+        assertPageMetadata(result, 0, 1, 1);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[0].uuid")
+                .extractingPath("$.content[0].uuid")
                 .isEqualTo(memoryID.toString());
 
         assertThat(result).bodyJson()
-                .extractingPath("$[0].title")
+                .extractingPath("$.content[0].title")
                 .isEqualTo(TITLE);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[0].pinned")
+                .extractingPath("$.content[0].pinned")
                 .isEqualTo(true);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[0].favorited")
+                .extractingPath("$.content[0].favorited")
                 .isEqualTo(false);
 
-        verify(service).getAllUserPinnedMemories(userID);
+        verify(service).getAllUserPinnedMemories(userID, FIRST_PAGE);
     }
 
     @Test
-    void shouldReturnEmptyArrayWhenUserHasNoPinnedMemories() {
-        when(service.getAllUserPinnedMemories(userID))
-                .thenReturn(Set.of());
+    void shouldReturnEmptyPageWhenUserHasNoPinnedMemories() {
+        when(service.getAllUserPinnedMemories(userID, FIRST_PAGE))
+                .thenReturn(Page.empty(FIRST_PAGE));
 
         MvcTestResult result = mockMvc.get()
                 .uri("/memories/me/pinned")
@@ -1006,9 +1051,10 @@ class MemoryControllerTest {
 
         assertThat(result).hasStatus(200);
 
-        assertThat(result).bodyJson().isEqualTo("[]");
+        assertThat(result).bodyJson().extractingPath("$.content").asArray().isEmpty();
+        assertPageMetadata(result, 0, 0, 0);
 
-        verify(service).getAllUserPinnedMemories(userID);
+        verify(service).getAllUserPinnedMemories(userID, FIRST_PAGE);
     }
 
     @Test
@@ -1020,6 +1066,149 @@ class MemoryControllerTest {
         assertThat(result).hasStatus(401);
 
         verifyNoInteractions(service);
+    }
+
+    @Test
+    void shouldGetSecondPageOfUserMemories() {
+        UserMemoryResponse expected = createUserMemoryResponse(memoryID, true);
+
+        when(service.getAllUserMemories(userID, SECOND_PAGE))
+                .thenReturn(new PageImpl<>(List.of(expected), SECOND_PAGE, 11));
+
+        MvcTestResult result = mockMvc.get()
+                .uri("/memories/me?page=1&size=50")
+                .with(jwt().jwt(token -> token.subject(userID.toString())))
+                .exchange();
+
+        assertThat(result).hasStatus(200);
+        assertPageMetadata(result, 1, 11, 2);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.content[*].uuid")
+                .asArray()
+                .containsExactly(memoryID.toString());
+
+        verify(service).getAllUserMemories(userID, SECOND_PAGE);
+    }
+
+    @Test
+    void shouldGetSecondPageOfProfileMemories() {
+        UUID profileUserID = UUID.randomUUID();
+        MemoryResponseDTO expected = createMemoryResponse();
+
+        when(service.getAllUserProfileMemories(profileUserID, userID, SECOND_PAGE))
+                .thenReturn(new PageImpl<>(List.of(expected), SECOND_PAGE, 11));
+
+        MvcTestResult result = mockMvc.get()
+                .uri("/memories/user/{userID}?page=1&size=50", profileUserID)
+                .with(jwt().jwt(token -> token.subject(userID.toString())))
+                .exchange();
+
+        assertThat(result).hasStatus(200);
+        assertPageMetadata(result, 1, 11, 2);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.content[*].uuid")
+                .asArray()
+                .containsExactly(memoryID.toString());
+
+        verify(service).getAllUserProfileMemories(profileUserID, userID, SECOND_PAGE);
+    }
+
+    @Test
+    void shouldGetSecondPageOfForYouFeed() {
+        MemoryResponseDTO expected = createMemoryResponse();
+
+        when(service.getAllMemories(userID, SECOND_PAGE))
+                .thenReturn(new PageImpl<>(List.of(expected), SECOND_PAGE, 11));
+
+        MvcTestResult result = mockMvc.get()
+                .uri("/memories/for-you?page=1&size=50")
+                .with(jwt().jwt(token -> token.subject(userID.toString())))
+                .exchange();
+
+        assertThat(result).hasStatus(200);
+        assertPageMetadata(result, 1, 11, 2);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.content[*].uuid")
+                .asArray()
+                .containsExactly(memoryID.toString());
+
+        verify(service).getAllMemories(userID, SECOND_PAGE);
+    }
+
+    @Test
+    void shouldGetSecondPageOfFollowingFeed() {
+        MemoryResponseDTO expected = createMemoryResponse();
+
+        when(service.getAllFollowingMemories(userID, SECOND_PAGE))
+                .thenReturn(new PageImpl<>(List.of(expected), SECOND_PAGE, 11));
+
+        MvcTestResult result = mockMvc.get()
+                .uri("/memories/following?page=1&size=50")
+                .with(jwt().jwt(token -> token.subject(userID.toString())))
+                .exchange();
+
+        assertThat(result).hasStatus(200);
+        assertPageMetadata(result, 1, 11, 2);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.content[*].uuid")
+                .asArray()
+                .containsExactly(memoryID.toString());
+
+        verify(service).getAllFollowingMemories(userID, SECOND_PAGE);
+    }
+
+    @Test
+    void shouldGetSecondPageOfFavoriteMemories() {
+        UserMemoryResponse expected = createUserMemoryResponse(memoryID, true);
+
+        when(service.getAllUserFavoriteMemories(userID, SECOND_PAGE))
+                .thenReturn(new PageImpl<>(List.of(expected), SECOND_PAGE, 11));
+
+        MvcTestResult result = mockMvc.get()
+                .uri("/memories/me/favorites?page=1&size=50")
+                .with(jwt().jwt(token -> token.subject(userID.toString())))
+                .exchange();
+
+        assertThat(result).hasStatus(200);
+        assertPageMetadata(result, 1, 11, 2);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.content[*].uuid")
+                .asArray()
+                .containsExactly(memoryID.toString());
+
+        verify(service).getAllUserFavoriteMemories(userID, SECOND_PAGE);
+    }
+
+    @Test
+    void shouldGetSecondPageOfPinnedMemories() {
+        UserMemoryResponse expected = new UserMemoryResponse(
+                memoryID, null, TITLE, PHOTO_URL, DESCRIPTION,
+                PrivacyTypes.PUBLIC, true, 0L, 0L, 0L,
+                false, false, false, LocalDateTime.now(), Set.of()
+        );
+
+        when(service.getAllUserPinnedMemories(userID, SECOND_PAGE))
+                .thenReturn(new PageImpl<>(List.of(expected), SECOND_PAGE, 11));
+
+        MvcTestResult result = mockMvc.get()
+                .uri("/memories/me/pinned?page=1&size=50")
+                .with(jwt().jwt(token -> token.subject(userID.toString())))
+                .exchange();
+
+        assertThat(result).hasStatus(200);
+        assertPageMetadata(result, 1, 11, 2);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.content[*].uuid")
+                .asArray()
+                .containsExactly(memoryID.toString());
+
+        verify(service).getAllUserPinnedMemories(userID, SECOND_PAGE);
     }
 
     @Test

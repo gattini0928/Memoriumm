@@ -27,6 +27,9 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -70,6 +73,9 @@ class MemoryServiceTest {
     private UUID memoryID;
     private User user;
     private MockMultipartFile photo;
+
+    private static final PageRequest FIRST_PAGE = PageRequest.of(0, 10);
+    private static final PageRequest SECOND_PAGE = PageRequest.of(1, 10);
 
     private static final String TITLE = "Uma memória de outono";
     private static final String DESCRIPTION = "Um dia especial.";
@@ -955,6 +961,23 @@ class MemoryServiceTest {
         verifyNoInteractions(repository, mapper);
     }
 
+    private void assertPageMetadata(
+            Page<?> result,
+            PageRequest pageable,
+            long totalElements,
+            int contentCount
+    ) {
+        assertThat(result.getNumber()).isEqualTo(pageable.getPageNumber());
+        assertThat(result.getSize()).isEqualTo(pageable.getPageSize());
+        assertThat(result.getNumberOfElements()).isEqualTo(contentCount);
+        assertThat(result.getTotalElements()).isEqualTo(totalElements);
+        assertThat(result.getTotalPages()).isEqualTo(
+                (int) ((totalElements + pageable.getPageSize() - 1) / pageable.getPageSize())
+        );
+        assertThat(result.hasNext())
+                .isEqualTo(pageable.getPageNumber() + 1 < result.getTotalPages());
+    }
+
     @Test
     void shouldGetAllUserMemoriesSuccessfully() {
         authenticateUser(userID);
@@ -975,8 +998,8 @@ class MemoryServiceTest {
         when(userRepository.findFavoriteIds(userID))
                 .thenReturn(Set.of(memoryID));
 
-        when(repository.findAllByUser_UuidOrderByCreatedAtDesc(userID))
-                .thenReturn(List.of(firstMemory, secondMemory));
+        when(repository.findAllByUser_UuidOrderByCreatedAtDescUuidDesc(userID, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(firstMemory, secondMemory), FIRST_PAGE, 2));
 
         when(mapper.toDTOUserMemory(firstMemory, userID, true))
                 .thenReturn(firstResponse);
@@ -984,16 +1007,17 @@ class MemoryServiceTest {
         when(mapper.toDTOUserMemory(secondMemory, userID, false))
                 .thenReturn(secondResponse);
 
-        Set<UserMemoryResponse> result =
-                service.getAllUserMemories(userID);
+        Page<UserMemoryResponse> result =
+                service.getAllUserMemories(userID, FIRST_PAGE);
 
-        assertThat(result)
+        assertThat(result.getContent())
                 .containsExactly(firstResponse, secondResponse);
+        assertPageMetadata(result, FIRST_PAGE, 2, 2);
 
         verify(userRepository).findFavoriteIds(userID);
 
         verify(repository)
-                .findAllByUser_UuidOrderByCreatedAtDesc(userID);
+                .findAllByUser_UuidOrderByCreatedAtDescUuidDesc(userID, FIRST_PAGE);
 
         verify(mapper).toDTOUserMemory(firstMemory, userID, true);
         verify(mapper).toDTOUserMemory(secondMemory, userID, false);
@@ -1012,34 +1036,40 @@ class MemoryServiceTest {
         when(userRepository.findFavoriteIds(userID))
                 .thenReturn(Set.of());
 
-        when(repository.findAllByUser_UuidOrderByCreatedAtDesc(userID))
-                .thenReturn(List.of(memory));
+        when(repository.findAllByUser_UuidOrderByCreatedAtDescUuidDesc(userID, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(memory), FIRST_PAGE, 1));
 
         when(mapper.toDTOUserMemory(memory, userID, false))
                 .thenReturn(expected);
 
-        Set<UserMemoryResponse> result =
-                service.getAllUserMemories(userID);
+        Page<UserMemoryResponse> result =
+                service.getAllUserMemories(userID, FIRST_PAGE);
 
-        assertThat(result).containsExactly(expected);
+        assertThat(result.getContent()).containsExactly(expected);
+        assertPageMetadata(result, FIRST_PAGE, 1, 1);
+
+        verify(repository).findAllByUser_UuidOrderByCreatedAtDescUuidDesc(userID, FIRST_PAGE);
 
         verify(mapper).toDTOUserMemory(memory, userID, false);
     }
 
     @Test
-    void shouldReturnEmptySetWhenUserHasNoMemories() {
+    void shouldReturnEmptyPageWhenUserHasNoMemories() {
         authenticateUser(userID);
 
         when(userRepository.findFavoriteIds(userID))
                 .thenReturn(Set.of());
 
-        when(repository.findAllByUser_UuidOrderByCreatedAtDesc(userID))
-                .thenReturn(List.of());
+        when(repository.findAllByUser_UuidOrderByCreatedAtDescUuidDesc(userID, FIRST_PAGE))
+                .thenReturn(Page.empty(FIRST_PAGE));
 
-        Set<UserMemoryResponse> result =
-                service.getAllUserMemories(userID);
+        Page<UserMemoryResponse> result =
+                service.getAllUserMemories(userID, FIRST_PAGE);
 
-        assertThat(result).isEmpty();
+        assertThat(result.getContent()).isEmpty();
+        assertPageMetadata(result, FIRST_PAGE, 0, 0);
+
+        verify(repository).findAllByUser_UuidOrderByCreatedAtDescUuidDesc(userID, FIRST_PAGE);
 
         verifyNoInteractions(mapper);
     }
@@ -1047,7 +1077,7 @@ class MemoryServiceTest {
     @Test
     void shouldRejectUnauthenticatedUserWhenGettingUserMemories() {
         assertThatThrownBy(() ->
-                service.getAllUserMemories(userID)
+                service.getAllUserMemories(userID, FIRST_PAGE)
         ).isInstanceOf(AccessDeniedException.class);
 
         verifyNoInteractions(userRepository, repository, mapper);
@@ -1058,7 +1088,7 @@ class MemoryServiceTest {
         authenticateUser(UUID.randomUUID());
 
         assertThatThrownBy(() ->
-                service.getAllUserMemories(userID)
+                service.getAllUserMemories(userID, FIRST_PAGE)
         ).isInstanceOf(AccessDeniedException.class);
 
         verifyNoInteractions(userRepository, repository, mapper);
@@ -1088,8 +1118,8 @@ class MemoryServiceTest {
         when(userRepository.existsById(author.getUuid()))
                 .thenReturn(true);
 
-        when(repository.findAllByUser_UuidOrderByCreatedAtDesc(author.getUuid()))
-                .thenReturn(List.of(firstMemory, secondMemory));
+        when(repository.findVisibleProfileMemories(author.getUuid(), userID, PrivacyTypes.PUBLIC, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(firstMemory, secondMemory), FIRST_PAGE, 2));
 
         when(userRepository.findFavoriteIds(userID))
                 .thenReturn(Set.of(memoryID));
@@ -1100,11 +1130,14 @@ class MemoryServiceTest {
         when(mapper.toDTO(secondMemory, userID, false))
                 .thenReturn(secondResponse);
 
-        Set<MemoryResponseDTO> result =
-                service.getAllUserProfileMemories(author.getUuid(), userID);
+        Page<MemoryResponseDTO> result =
+                service.getAllUserProfileMemories(author.getUuid(), userID, FIRST_PAGE);
 
-        assertThat(result)
+        assertThat(result.getContent())
                 .containsExactly(firstResponse, secondResponse);
+        assertPageMetadata(result, FIRST_PAGE, 2, 2);
+
+        verify(repository).findVisibleProfileMemories(author.getUuid(), userID, PrivacyTypes.PUBLIC, FIRST_PAGE);
 
         verify(userRepository).findFavoriteIds(userID);
         verify(mapper).toDTO(firstMemory, userID, true);
@@ -1131,8 +1164,8 @@ class MemoryServiceTest {
         when(userRepository.existsById(userID))
                 .thenReturn(true);
 
-        when(repository.findAllByUser_UuidOrderByCreatedAtDesc(userID))
-                .thenReturn(List.of(publicMemory, privateMemory));
+        when(repository.findVisibleProfileMemories(userID, userID, PrivacyTypes.PUBLIC, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(publicMemory, privateMemory), FIRST_PAGE, 2));
 
         when(userRepository.findFavoriteIds(userID))
                 .thenReturn(Set.of());
@@ -1143,15 +1176,18 @@ class MemoryServiceTest {
         when(mapper.toDTO(privateMemory, userID, false))
                 .thenReturn(privateResponse);
 
-        Set<MemoryResponseDTO> result =
-                service.getAllUserProfileMemories(userID, userID);
+        Page<MemoryResponseDTO> result =
+                service.getAllUserProfileMemories(userID, userID, FIRST_PAGE);
 
-        assertThat(result)
+        assertThat(result.getContent())
                 .containsExactly(publicResponse, privateResponse);
+        assertPageMetadata(result, FIRST_PAGE, 2, 2);
+
+        verify(repository).findVisibleProfileMemories(userID, userID, PrivacyTypes.PUBLIC, FIRST_PAGE);
     }
 
     @Test
-    void shouldFilterPrivateMemoriesFromPublicProfile() {
+    void shouldMapOnlyVisibleMemoriesReturnedForPublicProfile() {
         authenticateUser(userID);
 
         User author = new User();
@@ -1173,8 +1209,8 @@ class MemoryServiceTest {
         when(userRepository.existsById(author.getUuid()))
                 .thenReturn(true);
 
-        when(repository.findAllByUser_UuidOrderByCreatedAtDesc(author.getUuid()))
-                .thenReturn(List.of(publicMemory, privateMemory));
+        when(repository.findVisibleProfileMemories(author.getUuid(), userID, PrivacyTypes.PUBLIC, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(publicMemory), FIRST_PAGE, 1));
 
         when(userRepository.findFavoriteIds(userID))
                 .thenReturn(Set.of());
@@ -1182,10 +1218,13 @@ class MemoryServiceTest {
         when(mapper.toDTO(publicMemory, userID, false))
                 .thenReturn(expected);
 
-        Set<MemoryResponseDTO> result =
-                service.getAllUserProfileMemories(author.getUuid(), userID);
+        Page<MemoryResponseDTO> result =
+                service.getAllUserProfileMemories(author.getUuid(), userID, FIRST_PAGE);
 
-        assertThat(result).containsExactly(expected);
+        assertThat(result.getContent()).containsExactly(expected);
+        assertPageMetadata(result, FIRST_PAGE, 1, 1);
+
+        verify(repository).findVisibleProfileMemories(author.getUuid(), userID, PrivacyTypes.PUBLIC, FIRST_PAGE);
 
         verify(mapper, never()).toDTO(eq(privateMemory), eq(userID), anyBoolean());
     }
@@ -1214,8 +1253,8 @@ class MemoryServiceTest {
         when(userRepository.existsById(author.getUuid()))
                 .thenReturn(true);
 
-        when(repository.findAllByUser_UuidOrderByCreatedAtDesc(author.getUuid()))
-                .thenReturn(List.of(publicMemory, privateMemory));
+        when(repository.findVisibleProfileMemories(author.getUuid(), userID, PrivacyTypes.PUBLIC, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(publicMemory), FIRST_PAGE, 1));
 
         when(userRepository.findFavoriteIds(userID))
                 .thenReturn(Set.of());
@@ -1223,43 +1262,47 @@ class MemoryServiceTest {
         when(mapper.toDTO(publicMemory, userID, false))
                 .thenReturn(expected);
 
-        Set<MemoryResponseDTO> result =
-                service.getAllUserProfileMemories(author.getUuid(), userID);
+        Page<MemoryResponseDTO> result =
+                service.getAllUserProfileMemories(author.getUuid(), userID, FIRST_PAGE);
 
-        assertThat(result).containsExactly(expected);
+        assertThat(result.getContent()).containsExactly(expected);
+        assertPageMetadata(result, FIRST_PAGE, 1, 1);
+
+        verify(repository).findVisibleProfileMemories(author.getUuid(), userID, PrivacyTypes.PUBLIC, FIRST_PAGE);
 
         verify(mapper, never()).toDTO(eq(privateMemory), eq(userID), anyBoolean());
     }
 
     @Test
-    void shouldReturnEmptySetFromPrivateProfileWhenNotFollowing() {
+    void shouldReturnEmptyPageFromPrivateProfileWhenNotFollowing() {
         authenticateUser(userID);
 
         User author = new User();
         author.setUuid(UUID.randomUUID());
         author.setPrivacy(PrivacyTypes.PRIVATE);
 
-        Memory memory = new Memory();
-        memory.setUuid(memoryID);
-        memory.setUser(author);
-        memory.setVisibility(PrivacyTypes.PUBLIC);
-
         when(userRepository.existsById(author.getUuid()))
                 .thenReturn(true);
 
-        when(repository.findAllByUser_UuidOrderByCreatedAtDesc(author.getUuid()))
-                .thenReturn(List.of(memory));
+        when(repository.findVisibleProfileMemories(author.getUuid(), userID, PrivacyTypes.PUBLIC, FIRST_PAGE))
+                .thenReturn(Page.empty(FIRST_PAGE));
 
-        Set<MemoryResponseDTO> result =
-                service.getAllUserProfileMemories(author.getUuid(), userID);
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of());
 
-        assertThat(result).isEmpty();
+        Page<MemoryResponseDTO> result =
+                service.getAllUserProfileMemories(author.getUuid(), userID, FIRST_PAGE);
+
+        assertThat(result.getContent()).isEmpty();
+        assertPageMetadata(result, FIRST_PAGE, 0, 0);
+
+        verify(repository).findVisibleProfileMemories(author.getUuid(), userID, PrivacyTypes.PUBLIC, FIRST_PAGE);
 
         verifyNoInteractions(mapper);
     }
 
     @Test
-    void shouldReturnEmptySetWhenProfileHasNoMemories() {
+    void shouldReturnEmptyPageWhenProfileHasNoMemories() {
         authenticateUser(userID);
 
         UUID authorID = UUID.randomUUID();
@@ -1267,13 +1310,19 @@ class MemoryServiceTest {
         when(userRepository.existsById(authorID))
                 .thenReturn(true);
 
-        when(repository.findAllByUser_UuidOrderByCreatedAtDesc(authorID))
-                .thenReturn(List.of());
+        when(repository.findVisibleProfileMemories(authorID, userID, PrivacyTypes.PUBLIC, FIRST_PAGE))
+                .thenReturn(Page.empty(FIRST_PAGE));
 
-        Set<MemoryResponseDTO> result =
-                service.getAllUserProfileMemories(authorID, userID);
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of());
 
-        assertThat(result).isEmpty();
+        Page<MemoryResponseDTO> result =
+                service.getAllUserProfileMemories(authorID, userID, FIRST_PAGE);
+
+        assertThat(result.getContent()).isEmpty();
+        assertPageMetadata(result, FIRST_PAGE, 0, 0);
+
+        verify(repository).findVisibleProfileMemories(authorID, userID, PrivacyTypes.PUBLIC, FIRST_PAGE);
 
         verifyNoInteractions(mapper);
     }
@@ -1288,7 +1337,7 @@ class MemoryServiceTest {
                 .thenReturn(false);
 
         assertThatThrownBy(() ->
-                service.getAllUserProfileMemories(authorID, userID)
+                service.getAllUserProfileMemories(authorID, userID, FIRST_PAGE)
         ).isInstanceOf(UserNotFoundException.class);
 
         verifyNoInteractions(repository, mapper);
@@ -1299,7 +1348,7 @@ class MemoryServiceTest {
         UUID authorID = UUID.randomUUID();
 
         assertThatThrownBy(() ->
-                service.getAllUserProfileMemories(authorID, userID)
+                service.getAllUserProfileMemories(authorID, userID, FIRST_PAGE)
         ).isInstanceOf(AccessDeniedException.class);
 
         verifyNoInteractions(userRepository, repository, mapper);
@@ -1312,7 +1361,7 @@ class MemoryServiceTest {
         UUID authorID = UUID.randomUUID();
 
         assertThatThrownBy(() ->
-                service.getAllUserProfileMemories(authorID, userID)
+                service.getAllUserProfileMemories(authorID, userID, FIRST_PAGE)
         ).isInstanceOf(AccessDeniedException.class);
 
         verifyNoInteractions(userRepository, repository, mapper);
@@ -1334,8 +1383,9 @@ class MemoryServiceTest {
         when(repository.findForYouMemories(
                 userID,
                 PrivacyTypes.PUBLIC,
-                PrivacyTypes.PUBLIC
-        )).thenReturn(List.of(firstMemory, secondMemory));
+                PrivacyTypes.PUBLIC,
+                FIRST_PAGE
+        )).thenReturn(new PageImpl<>(List.of(firstMemory, secondMemory), FIRST_PAGE, 2));
 
         when(userRepository.findFavoriteIds(userID))
                 .thenReturn(Set.of(memoryID));
@@ -1346,16 +1396,18 @@ class MemoryServiceTest {
         when(mapper.toDTO(secondMemory, userID, false))
                 .thenReturn(secondResponse);
 
-        Set<MemoryResponseDTO> result =
-                service.getAllMemories(userID);
+        Page<MemoryResponseDTO> result =
+                service.getAllMemories(userID, FIRST_PAGE);
 
-        assertThat(result)
+        assertThat(result.getContent())
                 .containsExactly(firstResponse, secondResponse);
+        assertPageMetadata(result, FIRST_PAGE, 2, 2);
 
         verify(repository).findForYouMemories(
                 userID,
                 PrivacyTypes.PUBLIC,
-                PrivacyTypes.PUBLIC
+                PrivacyTypes.PUBLIC,
+                FIRST_PAGE
         );
 
         verify(userRepository).findFavoriteIds(userID);
@@ -1364,56 +1416,62 @@ class MemoryServiceTest {
     }
 
     @Test
-    void shouldReturnEmptySetWhenForYouFeedHasNoMemories() {
+    void shouldReturnEmptyPageWhenForYouFeedHasNoMemories() {
         authenticateUser(userID);
 
         when(repository.findForYouMemories(
                 userID,
                 PrivacyTypes.PUBLIC,
-                PrivacyTypes.PUBLIC
-        )).thenReturn(List.of());
+                PrivacyTypes.PUBLIC,
+                FIRST_PAGE
+        )).thenReturn(Page.empty(FIRST_PAGE));
 
-        Set<MemoryResponseDTO> result =
-                service.getAllMemories(userID);
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of());
 
-        assertThat(result).isEmpty();
+        Page<MemoryResponseDTO> result =
+                service.getAllMemories(userID, FIRST_PAGE);
+
+        assertThat(result.getContent()).isEmpty();
+        assertPageMetadata(result, FIRST_PAGE, 0, 0);
+
+        verify(repository).findForYouMemories(userID, PrivacyTypes.PUBLIC, PrivacyTypes.PUBLIC, FIRST_PAGE);
 
         verifyNoInteractions(mapper);
     }
 
     @Test
-    void shouldRemoveDuplicateMemoriesFromForYouFeed() {
+    void shouldPreserveSecondForYouFeedPageMetadata() {
         authenticateUser(userID);
 
-        Memory memory = new Memory();
-        memory.setUuid(memoryID);
+        Memory memory = createExistingMemory();
 
         MemoryResponseDTO expected = mock(MemoryResponseDTO.class);
 
-        when(repository.findForYouMemories(
-                userID,
-                PrivacyTypes.PUBLIC,
-                PrivacyTypes.PUBLIC
-        )).thenReturn(List.of(memory, memory));
-
         when(userRepository.findFavoriteIds(userID))
-                .thenReturn(Set.of());
+                .thenReturn(Set.of(memoryID));
 
-        when(mapper.toDTO(memory, userID, false))
+        when(repository.findForYouMemories(userID, PrivacyTypes.PUBLIC, PrivacyTypes.PUBLIC, SECOND_PAGE))
+                .thenReturn(new PageImpl<>(List.of(memory), SECOND_PAGE, 11));
+
+        when(mapper.toDTO(memory, userID, true))
                 .thenReturn(expected);
 
-        Set<MemoryResponseDTO> result =
-                service.getAllMemories(userID);
+        Page<MemoryResponseDTO> result =
+                service.getAllMemories(userID, SECOND_PAGE);
 
-        assertThat(result).containsExactly(expected);
+        assertThat(result.getContent()).containsExactly(expected);
+        assertPageMetadata(result, SECOND_PAGE, 11, 1);
 
-        verify(mapper, times(2)).toDTO(memory, userID, false);
+        verify(repository).findForYouMemories(userID, PrivacyTypes.PUBLIC, PrivacyTypes.PUBLIC, SECOND_PAGE);
+        verify(mapper).toDTO(memory, userID, true);
+        verify(userRepository).findFavoriteIds(userID);
     }
 
     @Test
     void shouldRejectUnauthenticatedUserWhenGettingForYouFeed() {
         assertThatThrownBy(() ->
-                service.getAllMemories(userID)
+                service.getAllMemories(userID, FIRST_PAGE)
         ).isInstanceOf(AccessDeniedException.class);
 
         verifyNoInteractions(repository, mapper);
@@ -1424,7 +1482,7 @@ class MemoryServiceTest {
         authenticateUser(UUID.randomUUID());
 
         assertThatThrownBy(() ->
-                service.getAllMemories(userID)
+                service.getAllMemories(userID, FIRST_PAGE)
         ).isInstanceOf(AccessDeniedException.class);
 
         verifyNoInteractions(repository, mapper);
@@ -1444,10 +1502,11 @@ class MemoryServiceTest {
         MemoryResponseDTO secondResponse = mock(MemoryResponseDTO.class);
 
         when(repository
-                .findAllByVisibilityAndUser_Followers_UuidOrderByCreatedAtDesc(
+                .findAllByVisibilityAndUser_Followers_UuidOrderByCreatedAtDescUuidDesc(
                         PrivacyTypes.PUBLIC,
-                        userID
-                )).thenReturn(List.of(firstMemory, secondMemory));
+                        userID,
+                        FIRST_PAGE
+                )).thenReturn(new PageImpl<>(List.of(firstMemory, secondMemory), FIRST_PAGE, 2));
 
         when(userRepository.findFavoriteIds(userID))
                 .thenReturn(Set.of(memoryID));
@@ -1458,16 +1517,18 @@ class MemoryServiceTest {
         when(mapper.toDTO(secondMemory, userID, false))
                 .thenReturn(secondResponse);
 
-        Set<MemoryResponseDTO> result =
-                service.getAllFollowingMemories(userID);
+        Page<MemoryResponseDTO> result =
+                service.getAllFollowingMemories(userID, FIRST_PAGE);
 
-        assertThat(result)
+        assertThat(result.getContent())
                 .containsExactly(firstResponse, secondResponse);
+        assertPageMetadata(result, FIRST_PAGE, 2, 2);
 
         verify(repository)
-                .findAllByVisibilityAndUser_Followers_UuidOrderByCreatedAtDesc(
+                .findAllByVisibilityAndUser_Followers_UuidOrderByCreatedAtDescUuidDesc(
                         PrivacyTypes.PUBLIC,
-                        userID
+                        userID,
+                        FIRST_PAGE
                 );
 
         verify(userRepository).findFavoriteIds(userID);
@@ -1476,56 +1537,62 @@ class MemoryServiceTest {
     }
 
     @Test
-    void shouldReturnEmptySetWhenFollowingFeedHasNoMemories() {
+    void shouldReturnEmptyPageWhenFollowingFeedHasNoMemories() {
         authenticateUser(userID);
 
         when(repository
-                .findAllByVisibilityAndUser_Followers_UuidOrderByCreatedAtDesc(
+                .findAllByVisibilityAndUser_Followers_UuidOrderByCreatedAtDescUuidDesc(
                         PrivacyTypes.PUBLIC,
-                        userID
-                )).thenReturn(List.of());
+                        userID,
+                        FIRST_PAGE
+                )).thenReturn(Page.empty(FIRST_PAGE));
 
-        Set<MemoryResponseDTO> result =
-                service.getAllFollowingMemories(userID);
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of());
 
-        assertThat(result).isEmpty();
+        Page<MemoryResponseDTO> result =
+                service.getAllFollowingMemories(userID, FIRST_PAGE);
+
+        assertThat(result.getContent()).isEmpty();
+        assertPageMetadata(result, FIRST_PAGE, 0, 0);
+
+        verify(repository).findAllByVisibilityAndUser_Followers_UuidOrderByCreatedAtDescUuidDesc(PrivacyTypes.PUBLIC, userID, FIRST_PAGE);
 
         verifyNoInteractions(mapper);
     }
 
     @Test
-    void shouldRemoveDuplicateMemoriesFromFollowingFeed() {
+    void shouldPreserveSecondFollowingFeedPageMetadata() {
         authenticateUser(userID);
 
-        Memory memory = new Memory();
-        memory.setUuid(memoryID);
+        Memory memory = createExistingMemory();
 
         MemoryResponseDTO expected = mock(MemoryResponseDTO.class);
-
-        when(repository
-                .findAllByVisibilityAndUser_Followers_UuidOrderByCreatedAtDesc(
-                        PrivacyTypes.PUBLIC,
-                        userID
-                )).thenReturn(List.of(memory, memory));
 
         when(userRepository.findFavoriteIds(userID))
                 .thenReturn(Set.of());
 
+        when(repository.findAllByVisibilityAndUser_Followers_UuidOrderByCreatedAtDescUuidDesc(PrivacyTypes.PUBLIC, userID, SECOND_PAGE))
+                .thenReturn(new PageImpl<>(List.of(memory), SECOND_PAGE, 11));
+
         when(mapper.toDTO(memory, userID, false))
                 .thenReturn(expected);
 
-        Set<MemoryResponseDTO> result =
-                service.getAllFollowingMemories(userID);
+        Page<MemoryResponseDTO> result =
+                service.getAllFollowingMemories(userID, SECOND_PAGE);
 
-        assertThat(result).containsExactly(expected);
+        assertThat(result.getContent()).containsExactly(expected);
+        assertPageMetadata(result, SECOND_PAGE, 11, 1);
 
-        verify(mapper, times(2)).toDTO(memory, userID, false);
+        verify(repository).findAllByVisibilityAndUser_Followers_UuidOrderByCreatedAtDescUuidDesc(PrivacyTypes.PUBLIC, userID, SECOND_PAGE);
+        verify(mapper).toDTO(memory, userID, false);
+        verify(userRepository).findFavoriteIds(userID);
     }
 
     @Test
     void shouldRejectUnauthenticatedUserWhenGettingFollowingFeed() {
         assertThatThrownBy(() ->
-                service.getAllFollowingMemories(userID)
+                service.getAllFollowingMemories(userID, FIRST_PAGE)
         ).isInstanceOf(AccessDeniedException.class);
 
         verifyNoInteractions(repository, mapper);
@@ -1536,10 +1603,76 @@ class MemoryServiceTest {
         authenticateUser(UUID.randomUUID());
 
         assertThatThrownBy(() ->
-                service.getAllFollowingMemories(userID)
+                service.getAllFollowingMemories(userID, FIRST_PAGE)
         ).isInstanceOf(AccessDeniedException.class);
 
         verifyNoInteractions(repository, mapper);
+    }
+
+    @Test
+    void shouldPreserveSecondUserMemoriesPageMetadata() {
+        authenticateUser(userID);
+
+        Memory memory = createExistingMemory();
+
+        UserMemoryResponse expected = mock(UserMemoryResponse.class);
+
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of(memoryID));
+
+        when(repository.findAllByUser_UuidOrderByCreatedAtDescUuidDesc(userID, SECOND_PAGE))
+                .thenReturn(new PageImpl<>(List.of(memory), SECOND_PAGE, 11));
+
+        when(mapper.toDTOUserMemory(memory, userID, true))
+                .thenReturn(expected);
+
+        Page<UserMemoryResponse> result =
+                service.getAllUserMemories(userID, SECOND_PAGE);
+
+        assertThat(result.getContent()).containsExactly(expected);
+        assertPageMetadata(result, SECOND_PAGE, 11, 1);
+
+        verify(repository).findAllByUser_UuidOrderByCreatedAtDescUuidDesc(userID, SECOND_PAGE);
+        verify(mapper).toDTOUserMemory(memory, userID, true);
+        verify(userRepository).findFavoriteIds(userID);
+    }
+
+    @Test
+    void shouldPreserveSecondProfileMemoriesPageMetadata() {
+        authenticateUser(userID);
+
+        UUID authorID = UUID.randomUUID();
+        User author = new User();
+        author.setUuid(authorID);
+        author.setPrivacy(PrivacyTypes.PUBLIC);
+
+        when(userRepository.existsById(authorID))
+                .thenReturn(true);
+
+        Memory memory = createExistingMemory();
+        memory.setUser(author);
+
+        MemoryResponseDTO expected = mock(MemoryResponseDTO.class);
+
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of());
+
+        when(repository.findVisibleProfileMemories(authorID, userID, PrivacyTypes.PUBLIC, SECOND_PAGE))
+                .thenReturn(new PageImpl<>(List.of(memory), SECOND_PAGE, 11));
+
+        when(mapper.toDTO(memory, userID, false))
+                .thenReturn(expected);
+
+        Page<MemoryResponseDTO> result =
+                service.getAllUserProfileMemories(authorID, userID, SECOND_PAGE);
+
+        assertThat(result.getContent()).containsExactly(expected);
+        assertPageMetadata(result, SECOND_PAGE, 11, 1);
+
+        verify(repository).findVisibleProfileMemories(authorID, userID, PrivacyTypes.PUBLIC, SECOND_PAGE);
+        verify(mapper).toDTO(memory, userID, false);
+        verify(userRepository).existsById(authorID);
+        verify(userRepository).findFavoriteIds(userID);
     }
 
     @Test
@@ -3347,7 +3480,10 @@ class MemoryServiceTest {
 
     @Test
     void shouldGetAllUserFavoriteMemoriesSuccessfully() {
-        prepareAuthenticatedUser();
+        authenticateUser(userID);
+
+        when(userRepository.existsById(userID))
+                .thenReturn(true);
 
         Memory olderMemory = createExistingMemory();
         olderMemory.setCreatedAt(LocalDateTime.now().minusDays(2));
@@ -3368,31 +3504,49 @@ class MemoryServiceTest {
         when(mapper.toDTOUserMemory(newerMemory, userID, true))
                 .thenReturn(newerResponse);
 
-        Set<UserMemoryResponse> result =
-                service.getAllUserFavoriteMemories(userID);
+        when(repository.findVisibleFavoriteMemories(userID, PrivacyTypes.PUBLIC, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(newerMemory, olderMemory), FIRST_PAGE, 2));
 
-        assertThat(result)
+        Page<UserMemoryResponse> result =
+                service.getAllUserFavoriteMemories(userID, FIRST_PAGE);
+
+        assertThat(result.getContent())
                 .containsExactly(newerResponse, olderResponse);
+        assertPageMetadata(result, FIRST_PAGE, 2, 2);
+
+        verify(repository).findVisibleFavoriteMemories(userID, PrivacyTypes.PUBLIC, FIRST_PAGE);
 
         verify(mapper).toDTOUserMemory(olderMemory, userID, true);
         verify(mapper).toDTOUserMemory(newerMemory, userID, true);
     }
 
     @Test
-    void shouldReturnEmptySetWhenUserHasNoFavoriteMemories() {
-        prepareAuthenticatedUser();
+    void shouldReturnEmptyPageWhenUserHasNoFavoriteMemories() {
+        authenticateUser(userID);
 
-        Set<UserMemoryResponse> result =
-                service.getAllUserFavoriteMemories(userID);
+        when(userRepository.existsById(userID))
+                .thenReturn(true);
 
-        assertThat(result).isEmpty();
+        when(repository.findVisibleFavoriteMemories(userID, PrivacyTypes.PUBLIC, FIRST_PAGE))
+                .thenReturn(Page.empty(FIRST_PAGE));
 
-        verifyNoInteractions(mapper, repository);
+        Page<UserMemoryResponse> result =
+                service.getAllUserFavoriteMemories(userID, FIRST_PAGE);
+
+        assertThat(result.getContent()).isEmpty();
+        assertPageMetadata(result, FIRST_PAGE, 0, 0);
+
+        verify(repository).findVisibleFavoriteMemories(userID, PrivacyTypes.PUBLIC, FIRST_PAGE);
+
+        verifyNoInteractions(mapper);
     }
 
     @Test
-    void shouldFilterInaccessibleFavoriteMemories() {
-        prepareAuthenticatedUser();
+    void shouldMapOnlyVisibleFavoritesReturnedByRepository() {
+        authenticateUser(userID);
+
+        when(userRepository.existsById(userID))
+                .thenReturn(true);
 
         User author = new User();
         author.setUuid(UUID.randomUUID());
@@ -3416,10 +3570,16 @@ class MemoryServiceTest {
         when(mapper.toDTOUserMemory(publicMemory, userID, true))
                 .thenReturn(expected);
 
-        Set<UserMemoryResponse> result =
-                service.getAllUserFavoriteMemories(userID);
+        when(repository.findVisibleFavoriteMemories(userID, PrivacyTypes.PUBLIC, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(publicMemory), FIRST_PAGE, 1));
 
-        assertThat(result).containsExactly(expected);
+        Page<UserMemoryResponse> result =
+                service.getAllUserFavoriteMemories(userID, FIRST_PAGE);
+
+        assertThat(result.getContent()).containsExactly(expected);
+        assertPageMetadata(result, FIRST_PAGE, 1, 1);
+
+        verify(repository).findVisibleFavoriteMemories(userID, PrivacyTypes.PUBLIC, FIRST_PAGE);
 
         verify(mapper, never())
                 .toDTOUserMemory(privateMemory, userID, true);
@@ -3430,7 +3590,10 @@ class MemoryServiceTest {
 
     @Test
     void shouldIncludeOwnPrivateFavoriteMemory() {
-        prepareAuthenticatedUser();
+        authenticateUser(userID);
+
+        when(userRepository.existsById(userID))
+                .thenReturn(true);
 
         Memory memory = createExistingMemory();
         memory.setVisibility(PrivacyTypes.PRIVATE);
@@ -3443,15 +3606,24 @@ class MemoryServiceTest {
         when(mapper.toDTOUserMemory(memory, userID, true))
                 .thenReturn(expected);
 
-        Set<UserMemoryResponse> result =
-                service.getAllUserFavoriteMemories(userID);
+        when(repository.findVisibleFavoriteMemories(userID, PrivacyTypes.PUBLIC, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(memory), FIRST_PAGE, 1));
 
-        assertThat(result).containsExactly(expected);
+        Page<UserMemoryResponse> result =
+                service.getAllUserFavoriteMemories(userID, FIRST_PAGE);
+
+        assertThat(result.getContent()).containsExactly(expected);
+        assertPageMetadata(result, FIRST_PAGE, 1, 1);
+
+        verify(repository).findVisibleFavoriteMemories(userID, PrivacyTypes.PUBLIC, FIRST_PAGE);
     }
 
     @Test
     void shouldIncludeFavoriteMemoryFromPrivateUserWhenFollowing() {
-        prepareAuthenticatedUser();
+        authenticateUser(userID);
+
+        when(userRepository.existsById(userID))
+                .thenReturn(true);
 
         User author = new User();
         author.setUuid(UUID.randomUUID());
@@ -3469,15 +3641,24 @@ class MemoryServiceTest {
         when(mapper.toDTOUserMemory(memory, userID, true))
                 .thenReturn(expected);
 
-        Set<UserMemoryResponse> result =
-                service.getAllUserFavoriteMemories(userID);
+        when(repository.findVisibleFavoriteMemories(userID, PrivacyTypes.PUBLIC, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(memory), FIRST_PAGE, 1));
 
-        assertThat(result).containsExactly(expected);
+        Page<UserMemoryResponse> result =
+                service.getAllUserFavoriteMemories(userID, FIRST_PAGE);
+
+        assertThat(result.getContent()).containsExactly(expected);
+        assertPageMetadata(result, FIRST_PAGE, 1, 1);
+
+        verify(repository).findVisibleFavoriteMemories(userID, PrivacyTypes.PUBLIC, FIRST_PAGE);
     }
 
     @Test
     void shouldExcludeFavoriteMemoryFromPrivateUserWhenNotFollowing() {
-        prepareAuthenticatedUser();
+        authenticateUser(userID);
+
+        when(userRepository.existsById(userID))
+                .thenReturn(true);
 
         User author = new User();
         author.setUuid(UUID.randomUUID());
@@ -3489,10 +3670,16 @@ class MemoryServiceTest {
 
         user.getFavorites().add(memory);
 
-        Set<UserMemoryResponse> result =
-                service.getAllUserFavoriteMemories(userID);
+        when(repository.findVisibleFavoriteMemories(userID, PrivacyTypes.PUBLIC, FIRST_PAGE))
+                .thenReturn(Page.empty(FIRST_PAGE));
 
-        assertThat(result).isEmpty();
+        Page<UserMemoryResponse> result =
+                service.getAllUserFavoriteMemories(userID, FIRST_PAGE);
+
+        assertThat(result.getContent()).isEmpty();
+        assertPageMetadata(result, FIRST_PAGE, 0, 0);
+
+        verify(repository).findVisibleFavoriteMemories(userID, PrivacyTypes.PUBLIC, FIRST_PAGE);
 
         verifyNoInteractions(mapper);
 
@@ -3501,7 +3688,10 @@ class MemoryServiceTest {
 
     @Test
     void shouldExcludePrivateFavoriteMemoryEvenWhenFollowingAuthor() {
-        prepareAuthenticatedUser();
+        authenticateUser(userID);
+
+        when(userRepository.existsById(userID))
+                .thenReturn(true);
 
         User author = new User();
         author.setUuid(UUID.randomUUID());
@@ -3515,10 +3705,16 @@ class MemoryServiceTest {
 
         user.getFavorites().add(memory);
 
-        Set<UserMemoryResponse> result =
-                service.getAllUserFavoriteMemories(userID);
+        when(repository.findVisibleFavoriteMemories(userID, PrivacyTypes.PUBLIC, FIRST_PAGE))
+                .thenReturn(Page.empty(FIRST_PAGE));
 
-        assertThat(result).isEmpty();
+        Page<UserMemoryResponse> result =
+                service.getAllUserFavoriteMemories(userID, FIRST_PAGE);
+
+        assertThat(result.getContent()).isEmpty();
+        assertPageMetadata(result, FIRST_PAGE, 0, 0);
+
+        verify(repository).findVisibleFavoriteMemories(userID, PrivacyTypes.PUBLIC, FIRST_PAGE);
 
         verifyNoInteractions(mapper);
     }
@@ -3527,11 +3723,11 @@ class MemoryServiceTest {
     void shouldThrowExceptionWhenFavoriteMemoriesUserDoesNotExist() {
         authenticateUser(userID);
 
-        when(userRepository.findById(userID))
-                .thenReturn(Optional.empty());
+        when(userRepository.existsById(userID))
+                .thenReturn(false);
 
         assertThatThrownBy(() ->
-                service.getAllUserFavoriteMemories(userID)
+                service.getAllUserFavoriteMemories(userID, FIRST_PAGE)
         ).isInstanceOf(UserNotFoundException.class);
 
         verifyNoInteractions(repository, mapper);
@@ -3540,7 +3736,7 @@ class MemoryServiceTest {
     @Test
     void shouldRejectUnauthenticatedUserWhenGettingFavoriteMemories() {
         assertThatThrownBy(() ->
-                service.getAllUserFavoriteMemories(userID)
+                service.getAllUserFavoriteMemories(userID, FIRST_PAGE)
         ).isInstanceOf(AccessDeniedException.class);
 
         verifyNoInteractions(userRepository, repository, mapper);
@@ -3551,10 +3747,39 @@ class MemoryServiceTest {
         authenticateUser(UUID.randomUUID());
 
         assertThatThrownBy(() ->
-                service.getAllUserFavoriteMemories(userID)
+                service.getAllUserFavoriteMemories(userID, FIRST_PAGE)
         ).isInstanceOf(AccessDeniedException.class);
 
         verifyNoInteractions(userRepository, repository, mapper);
+    }
+
+    @Test
+    void shouldPreserveSecondFavoriteMemoriesPageMetadata() {
+        authenticateUser(userID);
+
+        when(userRepository.existsById(userID))
+                .thenReturn(true);
+
+        Memory memory = createExistingMemory();
+
+        UserMemoryResponse expected = mock(UserMemoryResponse.class);
+
+        when(repository.findVisibleFavoriteMemories(userID, PrivacyTypes.PUBLIC, SECOND_PAGE))
+                .thenReturn(new PageImpl<>(List.of(memory), SECOND_PAGE, 11));
+
+        when(mapper.toDTOUserMemory(memory, userID, true))
+                .thenReturn(expected);
+
+        Page<UserMemoryResponse> result =
+                service.getAllUserFavoriteMemories(userID, SECOND_PAGE);
+
+        assertThat(result.getContent()).containsExactly(expected);
+        assertPageMetadata(result, SECOND_PAGE, 11, 1);
+
+        verify(repository).findVisibleFavoriteMemories(userID, PrivacyTypes.PUBLIC, SECOND_PAGE);
+        verify(mapper).toDTOUserMemory(memory, userID, true);
+        verify(userRepository).existsById(userID);
+        verifyNoMoreInteractions(userRepository);
     }
 
     @Test
@@ -3860,8 +4085,8 @@ class MemoryServiceTest {
                 .thenReturn(Set.of(memoryID));
 
         when(repository
-                .findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDesc(userID))
-                .thenReturn(List.of(firstMemory, secondMemory));
+                .findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDescUuidDesc(userID, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(firstMemory, secondMemory), FIRST_PAGE, 2));
 
         when(mapper.toDTOUserMemory(firstMemory, userID, true))
                 .thenReturn(firstResponse);
@@ -3869,16 +4094,17 @@ class MemoryServiceTest {
         when(mapper.toDTOUserMemory(secondMemory, userID, false))
                 .thenReturn(secondResponse);
 
-        Set<UserMemoryResponse> result =
-                service.getAllUserPinnedMemories(userID);
+        Page<UserMemoryResponse> result =
+                service.getAllUserPinnedMemories(userID, FIRST_PAGE);
 
-        assertThat(result)
+        assertThat(result.getContent())
                 .containsExactly(firstResponse, secondResponse);
+        assertPageMetadata(result, FIRST_PAGE, 2, 2);
 
         verify(userRepository).findFavoriteIds(userID);
 
         verify(repository)
-                .findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDesc(userID);
+                .findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDescUuidDesc(userID, FIRST_PAGE);
 
         verify(mapper).toDTOUserMemory(firstMemory, userID, true);
         verify(mapper).toDTOUserMemory(secondMemory, userID, false);
@@ -3897,35 +4123,41 @@ class MemoryServiceTest {
                 .thenReturn(Set.of());
 
         when(repository
-                .findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDesc(userID))
-                .thenReturn(List.of(memory));
+                .findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDescUuidDesc(userID, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(memory), FIRST_PAGE, 1));
 
         when(mapper.toDTOUserMemory(memory, userID, false))
                 .thenReturn(expected);
 
-        Set<UserMemoryResponse> result =
-                service.getAllUserPinnedMemories(userID);
+        Page<UserMemoryResponse> result =
+                service.getAllUserPinnedMemories(userID, FIRST_PAGE);
 
-        assertThat(result).containsExactly(expected);
+        assertThat(result.getContent()).containsExactly(expected);
+        assertPageMetadata(result, FIRST_PAGE, 1, 1);
+
+        verify(repository).findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDescUuidDesc(userID, FIRST_PAGE);
 
         verify(mapper).toDTOUserMemory(memory, userID, false);
     }
 
     @Test
-    void shouldReturnEmptySetWhenUserHasNoPinnedMemories() {
+    void shouldReturnEmptyPageWhenUserHasNoPinnedMemories() {
         authenticateUser(userID);
 
         when(userRepository.findFavoriteIds(userID))
                 .thenReturn(Set.of());
 
         when(repository
-                .findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDesc(userID))
-                .thenReturn(List.of());
+                .findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDescUuidDesc(userID, FIRST_PAGE))
+                .thenReturn(Page.empty(FIRST_PAGE));
 
-        Set<UserMemoryResponse> result =
-                service.getAllUserPinnedMemories(userID);
+        Page<UserMemoryResponse> result =
+                service.getAllUserPinnedMemories(userID, FIRST_PAGE);
 
-        assertThat(result).isEmpty();
+        assertThat(result.getContent()).isEmpty();
+        assertPageMetadata(result, FIRST_PAGE, 0, 0);
+
+        verify(repository).findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDescUuidDesc(userID, FIRST_PAGE);
 
         verifyNoInteractions(mapper);
     }
@@ -3933,7 +4165,7 @@ class MemoryServiceTest {
     @Test
     void shouldRejectUnauthenticatedUserWhenGettingPinnedMemories() {
         assertThatThrownBy(() ->
-                service.getAllUserPinnedMemories(userID)
+                service.getAllUserPinnedMemories(userID, FIRST_PAGE)
         ).isInstanceOf(AccessDeniedException.class);
 
         verifyNoInteractions(userRepository, repository, mapper);
@@ -3944,9 +4176,38 @@ class MemoryServiceTest {
         authenticateUser(UUID.randomUUID());
 
         assertThatThrownBy(() ->
-                service.getAllUserPinnedMemories(userID)
+                service.getAllUserPinnedMemories(userID, FIRST_PAGE)
         ).isInstanceOf(AccessDeniedException.class);
 
         verifyNoInteractions(userRepository, repository, mapper);
+    }
+
+    @Test
+    void shouldPreserveSecondPinnedMemoriesPageMetadata() {
+        authenticateUser(userID);
+
+        Memory memory = createExistingMemory();
+        memory.setPinned(true);
+
+        UserMemoryResponse expected = mock(UserMemoryResponse.class);
+
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of());
+
+        when(repository.findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDescUuidDesc(userID, SECOND_PAGE))
+                .thenReturn(new PageImpl<>(List.of(memory), SECOND_PAGE, 11));
+
+        when(mapper.toDTOUserMemory(memory, userID, false))
+                .thenReturn(expected);
+
+        Page<UserMemoryResponse> result =
+                service.getAllUserPinnedMemories(userID, SECOND_PAGE);
+
+        assertThat(result.getContent()).containsExactly(expected);
+        assertPageMetadata(result, SECOND_PAGE, 11, 1);
+
+        verify(repository).findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDescUuidDesc(userID, SECOND_PAGE);
+        verify(mapper).toDTOUserMemory(memory, userID, false);
+        verify(userRepository).findFavoriteIds(userID);
     }
 }

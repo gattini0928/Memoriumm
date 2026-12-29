@@ -28,6 +28,11 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import tools.jackson.databind.ObjectMapper;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -904,8 +909,9 @@ class TagControllerTest {
                 2, "Inverno", "snowflake", TagType.COMMUNITY
         );
 
-        when(service.getAllUsersTags(userID))
-                .thenReturn(Set.of(firstTag, secondTag));
+        when(service.getAllUsersTags(eq(userID), any(Pageable.class)))
+                .thenAnswer(invocation -> new PageImpl<>(List.of(firstTag, secondTag),
+                        invocation.getArgument(1, Pageable.class), 2));
 
         MvcTestResult result = mockMvc.get()
                 .uri("/tags/user/all")
@@ -916,22 +922,22 @@ class TagControllerTest {
         assertThat(result).hasStatus(HttpStatus.OK);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[*].name")
+                .extractingPath("$.content[*].name")
                 .asArray()
                 .containsExactlyInAnyOrder(NAME, "Inverno");
 
         assertThat(result).bodyJson()
-                .extractingPath("$[*].visibility")
+                .extractingPath("$.content[*].visibility")
                 .asArray()
                 .containsExactlyInAnyOrder("PRIVATE", "COMMUNITY");
 
-        verify(service).getAllUsersTags(userID);
+        verify(service).getAllUsersTags(eq(userID), argThat(pageable -> pageable.getPageNumber() == 0));
     }
 
     @Test
-    void shouldReturnEmptyArrayWhenUserHasNoTags() {
-        when(service.getAllUsersTags(userID))
-                .thenReturn(Set.of());
+    void shouldReturnEmptyPageWhenUserHasNoTags() {
+        when(service.getAllUsersTags(eq(userID), any(Pageable.class)))
+                .thenAnswer(invocation -> Page.empty(invocation.getArgument(1, Pageable.class)));
 
         MvcTestResult result = mockMvc.get()
                 .uri("/tags/user/all")
@@ -940,9 +946,10 @@ class TagControllerTest {
                 .exchange();
 
         assertThat(result).hasStatus(HttpStatus.OK);
-        assertThat(result).bodyJson().isEqualTo("[]");
+        assertThat(result).bodyJson().extractingPath("$.content").asArray().isEmpty();
+        assertThat(result).bodyJson().extractingPath("$.page.totalElements").isEqualTo(0);
 
-        verify(service).getAllUsersTags(userID);
+        verify(service).getAllUsersTags(eq(userID), argThat(pageable -> pageable.getPageNumber() == 0));
     }
 
     @Test
@@ -966,8 +973,9 @@ class TagControllerTest {
                 2, "Inverno", "snowflake", TagType.COMMUNITY
         );
 
-        when(service.getAllCommunityTags(userID))
-                .thenReturn(Set.of(firstTag, secondTag));
+        when(service.getAllCommunityTags(eq(userID), any(Pageable.class)))
+                .thenAnswer(invocation -> new PageImpl<>(List.of(firstTag, secondTag),
+                        invocation.getArgument(1, Pageable.class), 2));
 
         MvcTestResult result = mockMvc.get()
                 .uri("/tags/all")
@@ -978,22 +986,22 @@ class TagControllerTest {
         assertThat(result).hasStatus(HttpStatus.OK);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[*].name")
+                .extractingPath("$.content[*].name")
                 .asArray()
                 .containsExactlyInAnyOrder(NAME, "Inverno");
 
         assertThat(result).bodyJson()
-                .extractingPath("$[*].visibility")
+                .extractingPath("$.content[*].visibility")
                 .asArray()
                 .containsExactly("COMMUNITY", "COMMUNITY");
 
-        verify(service).getAllCommunityTags(userID);
+        verify(service).getAllCommunityTags(eq(userID), argThat(pageable -> pageable.getPageNumber() == 0));
     }
 
     @Test
-    void shouldReturnEmptyArrayWhenNoCommunityTagsExist() {
-        when(service.getAllCommunityTags(userID))
-                .thenReturn(Set.of());
+    void shouldReturnEmptyPageWhenNoCommunityTagsExist() {
+        when(service.getAllCommunityTags(eq(userID), any(Pageable.class)))
+                .thenAnswer(invocation -> Page.empty(invocation.getArgument(1, Pageable.class)));
 
         MvcTestResult result = mockMvc.get()
                 .uri("/tags/all")
@@ -1002,9 +1010,10 @@ class TagControllerTest {
                 .exchange();
 
         assertThat(result).hasStatus(HttpStatus.OK);
-        assertThat(result).bodyJson().isEqualTo("[]");
+        assertThat(result).bodyJson().extractingPath("$.content").asArray().isEmpty();
+        assertThat(result).bodyJson().extractingPath("$.page.totalElements").isEqualTo(0);
 
-        verify(service).getAllCommunityTags(userID);
+        verify(service).getAllCommunityTags(eq(userID), argThat(pageable -> pageable.getPageNumber() == 0));
     }
 
     @Test
@@ -1164,5 +1173,52 @@ class TagControllerTest {
         assertThat(result).hasStatus(HttpStatus.UNAUTHORIZED);
 
         verifyNoInteractions(service);
+    }
+    @Test
+    void shouldReturnSecondPageOfUserTags() {
+        TagResponseDTO tag = createTagResponse(3, NAME, ICON, TagType.PRIVATE);
+
+        when(service.getAllUsersTags(eq(userID), any(Pageable.class)))
+                .thenAnswer(invocation -> {
+                    Pageable pageable = invocation.getArgument(1);
+                    return new PageImpl<>(List.of(tag), pageable, pageable.getPageSize() + 1L);
+                });
+
+        MvcTestResult result = mockMvc.get()
+                .uri("/tags/user/all?page=1")
+                .with(jwt().jwt(token -> token.subject(userID.toString())))
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.OK);
+        assertThat(result).bodyJson().extractingPath("$.content[*].id")
+                .asArray().containsExactly(3);
+        assertThat(result).bodyJson().extractingPath("$.page.number").isEqualTo(1);
+        assertThat(result).bodyJson().extractingPath("$.page.totalPages").isEqualTo(2);
+
+        verify(service).getAllUsersTags(eq(userID), argThat(pageable -> pageable.getPageNumber() == 1));
+    }
+
+    @Test
+    void shouldReturnSecondPageOfCommunityTags() {
+        TagResponseDTO tag = createTagResponse(3, NAME, ICON, TagType.COMMUNITY);
+
+        when(service.getAllCommunityTags(eq(userID), any(Pageable.class)))
+                .thenAnswer(invocation -> {
+                    Pageable pageable = invocation.getArgument(1);
+                    return new PageImpl<>(List.of(tag), pageable, pageable.getPageSize() + 1L);
+                });
+
+        MvcTestResult result = mockMvc.get()
+                .uri("/tags/all?page=1")
+                .with(jwt().jwt(token -> token.subject(userID.toString())))
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.OK);
+        assertThat(result).bodyJson().extractingPath("$.content[*].id")
+                .asArray().containsExactly(3);
+        assertThat(result).bodyJson().extractingPath("$.page.number").isEqualTo(1);
+        assertThat(result).bodyJson().extractingPath("$.page.totalPages").isEqualTo(2);
+
+        verify(service).getAllCommunityTags(eq(userID), argThat(pageable -> pageable.getPageNumber() == 1));
     }
 }

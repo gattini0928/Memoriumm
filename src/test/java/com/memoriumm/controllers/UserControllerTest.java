@@ -15,6 +15,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
@@ -43,7 +46,10 @@ import org.springframework.security.access.AccessDeniedException;
 
 import java.util.List;
 
-@WebMvcTest(UserController.class)
+@WebMvcTest(
+        value = UserController.class,
+        properties = "spring.data.web.pageable.serialization-mode=via-dto"
+)
 @Import({SecurityConfig.class, GlobalExceptionHandler.class})
 class UserControllerTest {
 
@@ -61,6 +67,9 @@ class UserControllerTest {
 
     @MockitoBean
     JwtDecoder jwtDecoder;
+
+    private static final PageRequest FIRST_PAGE = PageRequest.of(0, 20);
+    private static final PageRequest SECOND_PAGE = PageRequest.of(1, 20);
 
     private static final String SIGNUP_URL = "/users/auth/signup";
     private static final String LOGIN_URL = "/users/auth/login";
@@ -1156,6 +1165,43 @@ class UserControllerTest {
         verify(service).unfollowUser(followerId, userId);
     }
 
+    private void assertPageMetadata(
+            MvcTestResult result,
+            int number,
+            int totalElements,
+            int totalPages
+    ) {
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.number")
+                .isEqualTo(number);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.size")
+                .isEqualTo(20);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.totalElements")
+                .isEqualTo(totalElements);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.totalPages")
+                .isEqualTo(totalPages);
+    }
+
+    private UserResponseDTO createPageUserResponse() {
+        return new UserResponseDTO(
+                UUID.randomUUID(),
+                "Maria Silva",
+                "maria123",
+                null,
+                null,
+                PrivacyTypes.PUBLIC,
+                LocalDateTime.now(),
+                0,
+                0
+        );
+    }
+
     @Test
     void shouldReturnAllUserFollowers() {
 
@@ -1185,8 +1231,8 @@ class UserControllerTest {
                 0
         );
 
-        when(service.getAllUserFollowers(userId))
-                .thenReturn(Set.of(follower1, follower2));
+        when(service.getAllUserFollowers(userId, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(follower2, follower1), FIRST_PAGE, 2));
 
         MvcTestResult result = mockMvc.get()
                 .uri(FOLLOWERS_URL, userId)
@@ -1197,12 +1243,14 @@ class UserControllerTest {
                 .hasStatus(HttpStatus.OK)
                 .hasContentTypeCompatibleWith(MediaType.APPLICATION_JSON);
 
-        assertThat(result).bodyJson()
-                .extractingPath("$[*].username")
-                .asArray()
-                .containsExactlyInAnyOrder("mariasilva", "joaosilva");
+        assertPageMetadata(result, 0, 2, 1);
 
-        verify(service).getAllUserFollowers(userId);
+        assertThat(result).bodyJson()
+                .extractingPath("$.content[*].username")
+                .asArray()
+                .containsExactly("joaosilva", "mariasilva");
+
+        verify(service).getAllUserFollowers(userId, FIRST_PAGE);
     }
 
     @Test
@@ -1210,8 +1258,8 @@ class UserControllerTest {
 
         UUID userId = UUID.randomUUID();
 
-        when(service.getAllUserFollowers(userId))
-                .thenReturn(Set.of());
+        when(service.getAllUserFollowers(userId, FIRST_PAGE))
+                .thenReturn(Page.empty(FIRST_PAGE));
 
         MvcTestResult result = mockMvc.get()
                 .uri(FOLLOWERS_URL, userId)
@@ -1222,9 +1270,13 @@ class UserControllerTest {
                 .hasStatus(HttpStatus.OK);
 
         assertThat(result).bodyJson()
-                .isEqualTo("[]");
+                .extractingPath("$.content")
+                .asArray()
+                .isEmpty();
 
-        verify(service).getAllUserFollowers(userId);
+        assertPageMetadata(result, 0, 0, 0);
+
+        verify(service).getAllUserFollowers(userId, FIRST_PAGE);
     }
 
     @Test
@@ -1247,7 +1299,7 @@ class UserControllerTest {
 
         UUID userId = UUID.randomUUID();
 
-        when(service.getAllUserFollowers(userId))
+        when(service.getAllUserFollowers(userId, FIRST_PAGE))
                 .thenThrow(UserNotFoundException.class);
 
         MvcTestResult result = mockMvc.get()
@@ -1258,7 +1310,7 @@ class UserControllerTest {
         assertThat(result)
                 .hasStatus(HttpStatus.NOT_FOUND);
 
-        verify(service).getAllUserFollowers(userId);
+        verify(service).getAllUserFollowers(userId, FIRST_PAGE);
     }
 
     @Test
@@ -1290,8 +1342,8 @@ class UserControllerTest {
                 0
         );
 
-        when(service.getAllUserFollowing(userId))
-                .thenReturn(Set.of(following1, following2));
+        when(service.getAllUserFollowing(userId, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(following2, following1), FIRST_PAGE, 2));
 
         MvcTestResult result = mockMvc.get()
                 .uri(FOLLOWING_URL, userId)
@@ -1302,12 +1354,14 @@ class UserControllerTest {
                 .hasStatus(HttpStatus.OK)
                 .hasContentTypeCompatibleWith(MediaType.APPLICATION_JSON);
 
-        assertThat(result).bodyJson()
-                .extractingPath("$[*].username")
-                .asArray()
-                .containsExactlyInAnyOrder("mariasilva", "joaosilva");
+        assertPageMetadata(result, 0, 2, 1);
 
-        verify(service).getAllUserFollowing(userId);
+        assertThat(result).bodyJson()
+                .extractingPath("$.content[*].username")
+                .asArray()
+                .containsExactly("joaosilva", "mariasilva");
+
+        verify(service).getAllUserFollowing(userId, FIRST_PAGE);
     }
 
     @Test
@@ -1315,8 +1369,8 @@ class UserControllerTest {
 
         UUID userId = UUID.randomUUID();
 
-        when(service.getAllUserFollowing(userId))
-                .thenReturn(Set.of());
+        when(service.getAllUserFollowing(userId, FIRST_PAGE))
+                .thenReturn(Page.empty(FIRST_PAGE));
 
         MvcTestResult result = mockMvc.get()
                 .uri(FOLLOWING_URL, userId)
@@ -1327,9 +1381,13 @@ class UserControllerTest {
                 .hasStatus(HttpStatus.OK);
 
         assertThat(result).bodyJson()
-                .isEqualTo("[]");
+                .extractingPath("$.content")
+                .asArray()
+                .isEmpty();
 
-        verify(service).getAllUserFollowing(userId);
+        assertPageMetadata(result, 0, 0, 0);
+
+        verify(service).getAllUserFollowing(userId, FIRST_PAGE);
     }
 
     @Test
@@ -1352,7 +1410,7 @@ class UserControllerTest {
 
         UUID userId = UUID.randomUUID();
 
-        when(service.getAllUserFollowing(userId))
+        when(service.getAllUserFollowing(userId, FIRST_PAGE))
                 .thenThrow(UserNotFoundException.class);
 
         MvcTestResult result = mockMvc.get()
@@ -1363,7 +1421,7 @@ class UserControllerTest {
         assertThat(result)
                 .hasStatus(HttpStatus.NOT_FOUND);
 
-        verify(service).getAllUserFollowing(userId);
+        verify(service).getAllUserFollowing(userId, FIRST_PAGE);
     }
 
     @Test
@@ -1390,8 +1448,8 @@ class UserControllerTest {
                 LocalDateTime.now()
         );
 
-        when(service.getAllFollowRequests(userId))
-                .thenReturn(List.of(request));
+        when(service.getAllFollowRequests(userId, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(request), FIRST_PAGE, 1));
 
         MvcTestResult result = mockMvc.get()
                 .uri(FOLLOW_REQUESTS_URL)
@@ -1402,15 +1460,17 @@ class UserControllerTest {
                 .hasStatus(HttpStatus.OK)
                 .hasContentTypeCompatibleWith(MediaType.APPLICATION_JSON);
 
+        assertPageMetadata(result, 0, 1, 1);
+
         assertThat(result).bodyJson()
-                .extractingPath("$[0].uuid")
+                .extractingPath("$.content[0].uuid")
                 .isEqualTo(requestId.toString());
 
         assertThat(result).bodyJson()
-                .extractingPath("$[0].requester.username")
+                .extractingPath("$.content[0].requester.username")
                 .isEqualTo("mariasilva");
 
-        verify(service).getAllFollowRequests(userId);
+        verify(service).getAllFollowRequests(userId, FIRST_PAGE);
     }
 
     @Test
@@ -1418,8 +1478,8 @@ class UserControllerTest {
 
         UUID userId = UUID.randomUUID();
 
-        when(service.getAllFollowRequests(userId))
-                .thenReturn(List.of());
+        when(service.getAllFollowRequests(userId, FIRST_PAGE))
+                .thenReturn(Page.empty(FIRST_PAGE));
 
         MvcTestResult result = mockMvc.get()
                 .uri(FOLLOW_REQUESTS_URL)
@@ -1430,9 +1490,13 @@ class UserControllerTest {
                 .hasStatus(HttpStatus.OK);
 
         assertThat(result).bodyJson()
-                .isEqualTo("[]");
+                .extractingPath("$.content")
+                .asArray()
+                .isEmpty();
 
-        verify(service).getAllFollowRequests(userId);
+        assertPageMetadata(result, 0, 0, 0);
+
+        verify(service).getAllFollowRequests(userId, FIRST_PAGE);
     }
 
     @Test
@@ -1668,8 +1732,8 @@ class UserControllerTest {
                 0
         );
 
-        when(service.searchUsers(userID, "maria"))
-                .thenReturn(List.of(firstUser, secondUser));
+        when(service.searchUsers(userID, "maria", FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(firstUser, secondUser), FIRST_PAGE, 2));
 
         MvcTestResult result = mockMvc.get()
                 .uri(USER_SEARCH_URL)
@@ -1683,44 +1747,46 @@ class UserControllerTest {
                 .hasStatus(HttpStatus.OK)
                 .hasContentTypeCompatibleWith(MediaType.APPLICATION_JSON);
 
+        assertPageMetadata(result, 0, 2, 1);
+
         assertThat(result).bodyJson()
-                .extractingPath("$[0].uuid")
+                .extractingPath("$.content[0].uuid")
                 .isEqualTo(firstUser.uuid().toString());
 
         assertThat(result).bodyJson()
-                .extractingPath("$[0].username")
+                .extractingPath("$.content[0].username")
                 .isEqualTo(firstUser.username());
 
         assertThat(result).bodyJson()
-                .extractingPath("$[1].uuid")
+                .extractingPath("$.content[1].uuid")
                 .isEqualTo(secondUser.uuid().toString());
 
         assertThat(result).bodyJson()
-                .extractingPath("$[1].username")
+                .extractingPath("$.content[1].username")
                 .isEqualTo(secondUser.username());
 
         assertThat(result).bodyJson()
-                .doesNotHavePath("$[0].email");
+                .doesNotHavePath("$.content[0].email");
 
         assertThat(result).bodyJson()
-                .doesNotHavePath("$[0].password");
+                .doesNotHavePath("$.content[0].password");
 
         assertThat(result).bodyJson()
-                .doesNotHavePath("$[1].email");
+                .doesNotHavePath("$.content[1].email");
 
         assertThat(result).bodyJson()
-                .doesNotHavePath("$[1].password");
+                .doesNotHavePath("$.content[1].password");
 
-        verify(service).searchUsers(userID, "maria");
+        verify(service).searchUsers(userID, "maria", FIRST_PAGE);
     }
 
     @Test
-    void shouldReturnEmptyListWhenNoUsersMatchSearch() {
+    void shouldReturnEmptyPageWhenNoUsersMatchSearch() {
 
         UUID userID = UUID.randomUUID();
 
-        when(service.searchUsers(userID, "inexistente"))
-                .thenReturn(List.of());
+        when(service.searchUsers(userID, "inexistente", FIRST_PAGE))
+                .thenReturn(Page.empty(FIRST_PAGE));
 
         MvcTestResult result = mockMvc.get()
                 .uri(USER_SEARCH_URL)
@@ -1734,19 +1800,23 @@ class UserControllerTest {
                 .hasStatus(HttpStatus.OK);
 
         assertThat(result).bodyJson()
-                .isEqualTo("[]");
+                .extractingPath("$.content")
+                .asArray()
+                .isEmpty();
 
-        verify(service).searchUsers(userID, "inexistente");
+        assertPageMetadata(result, 0, 0, 0);
+
+        verify(service).searchUsers(userID, "inexistente", FIRST_PAGE);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"", "g", " "})
-    void shouldReturnEmptyListWhenSearchQueryIsInvalid(String query) {
+    void shouldReturnEmptyPageWhenSearchQueryIsInvalid(String query) {
 
         UUID userID = UUID.randomUUID();
 
-        when(service.searchUsers(userID, query))
-                .thenReturn(List.of());
+        when(service.searchUsers(userID, query, FIRST_PAGE))
+                .thenReturn(Page.empty(FIRST_PAGE));
 
         MvcTestResult result = mockMvc.get()
                 .uri(USER_SEARCH_URL)
@@ -1760,9 +1830,13 @@ class UserControllerTest {
                 .hasStatus(HttpStatus.OK);
 
         assertThat(result).bodyJson()
-                .isEqualTo("[]");
+                .extractingPath("$.content")
+                .asArray()
+                .isEmpty();
 
-        verify(service).searchUsers(userID, query);
+        assertPageMetadata(result, 0, 0, 0);
+
+        verify(service).searchUsers(userID, query, FIRST_PAGE);
     }
 
     @Test
@@ -1802,7 +1876,7 @@ class UserControllerTest {
 
         UUID userID = UUID.randomUUID();
 
-        when(service.searchUsers(userID, "gabriel"))
+        when(service.searchUsers(userID, "gabriel", FIRST_PAGE))
                 .thenThrow(new UserNotFoundException());
 
         MvcTestResult result = mockMvc.get()
@@ -1816,7 +1890,115 @@ class UserControllerTest {
         assertThat(result)
                 .hasStatus(HttpStatus.NOT_FOUND);
 
-        verify(service).searchUsers(userID, "gabriel");
+        verify(service).searchUsers(userID, "gabriel", FIRST_PAGE);
+    }
+
+    @Test
+    void shouldReturnSecondFollowersPage() {
+        UUID userId = UUID.randomUUID();
+        UserResponseDTO expected = createPageUserResponse();
+
+        when(service.getAllUserFollowers(userId, SECOND_PAGE))
+                .thenReturn(new PageImpl<>(List.of(expected), SECOND_PAGE, 21));
+
+        MvcTestResult result = mockMvc.get()
+                .uri(FOLLOWERS_URL, userId)
+                .param("page", "1")
+                .param("size", "50")
+                .with(jwt().jwt(token -> token.subject(userId.toString())))
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.OK);
+        assertPageMetadata(result, 1, 21, 2);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.content[*].uuid")
+                .asArray()
+                .containsExactly(expected.uuid().toString());
+
+        verify(service).getAllUserFollowers(userId, SECOND_PAGE);
+    }
+
+    @Test
+    void shouldReturnSecondFollowingPage() {
+        UUID userId = UUID.randomUUID();
+        UserResponseDTO expected = createPageUserResponse();
+
+        when(service.getAllUserFollowing(userId, SECOND_PAGE))
+                .thenReturn(new PageImpl<>(List.of(expected), SECOND_PAGE, 21));
+
+        MvcTestResult result = mockMvc.get()
+                .uri(FOLLOWING_URL, userId)
+                .param("page", "1")
+                .param("size", "50")
+                .with(jwt().jwt(token -> token.subject(userId.toString())))
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.OK);
+        assertPageMetadata(result, 1, 21, 2);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.content[*].uuid")
+                .asArray()
+                .containsExactly(expected.uuid().toString());
+
+        verify(service).getAllUserFollowing(userId, SECOND_PAGE);
+    }
+
+    @Test
+    void shouldReturnSecondFollowRequestsPage() {
+        UUID userId = UUID.randomUUID();
+        UUID requestId = UUID.randomUUID();
+        FollowRequestDTO expected = new FollowRequestDTO(
+                requestId, createPageUserResponse(), LocalDateTime.now()
+        );
+
+        when(service.getAllFollowRequests(userId, SECOND_PAGE))
+                .thenReturn(new PageImpl<>(List.of(expected), SECOND_PAGE, 21));
+
+        MvcTestResult result = mockMvc.get()
+                .uri(FOLLOW_REQUESTS_URL)
+                .param("page", "1")
+                .param("size", "50")
+                .with(jwt().jwt(token -> token.subject(userId.toString())))
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.OK);
+        assertPageMetadata(result, 1, 21, 2);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.content[*].uuid")
+                .asArray()
+                .containsExactly(requestId.toString());
+
+        verify(service).getAllFollowRequests(userId, SECOND_PAGE);
+    }
+
+    @Test
+    void shouldReturnSecondUserSearchPage() {
+        UUID userId = UUID.randomUUID();
+        UserResponseDTO expected = createPageUserResponse();
+
+        when(service.searchUsers(userId, "maria", SECOND_PAGE))
+                .thenReturn(new PageImpl<>(List.of(expected), SECOND_PAGE, 21));
+
+        MvcTestResult result = mockMvc.get()
+                .uri(USER_SEARCH_URL)
+                .param("query", "maria")
+                .param("page", "1")
+                .param("size", "50")
+                .with(jwt().jwt(token -> token.subject(userId.toString())))
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.OK);
+        assertPageMetadata(result, 1, 21, 2);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.content[*].uuid")
+                .asArray()
+                .containsExactly(expected.uuid().toString());
+
+        verify(service).searchUsers(userId, "maria", SECOND_PAGE);
     }
 
     @Test

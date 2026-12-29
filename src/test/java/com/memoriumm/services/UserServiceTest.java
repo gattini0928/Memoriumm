@@ -20,7 +20,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.Limit;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -51,6 +53,9 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class UserServiceTest {
+
+    private static final PageRequest FIRST_PAGE = PageRequest.of(0, 20);
+    private static final PageRequest SECOND_PAGE = PageRequest.of(1, 20);
 
     @Mock
     private UserRepository repository;
@@ -1227,25 +1232,32 @@ class UserServiceTest {
 
         authenticateUser(userId);
 
-        when(followRequestRepository.findAllByRecipient_Uuid(userId))
-                .thenReturn(List.of(request));
+        when(followRequestRepository.findAllByRecipient_UuidOrderByCreatedAtDescUuidDesc(userId, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(request), FIRST_PAGE, 1));
 
         when(mapper.toDTO(requester))
                 .thenReturn(requesterDTO);
 
-        List<FollowRequestDTO> result =
-                service.getAllFollowRequests(userId);
+        Page<FollowRequestDTO> result =
+                service.getAllFollowRequests(userId, FIRST_PAGE);
 
-        assertThat(result).hasSize(1);
-
-        assertThat(result.getFirst().uuid())
+        assertThat(result.getContent()).hasSize(1);
+        assertThat(result.getContent().getFirst().uuid())
                 .isEqualTo(request.getUuid());
-
-        assertThat(result.getFirst().requester())
+        assertThat(result.getContent().getFirst().requester())
                 .isEqualTo(requesterDTO);
-
-        assertThat(result.getFirst().createdAt())
+        assertThat(result.getContent().getFirst().createdAt())
                 .isEqualTo(request.getCreatedAt());
+
+        assertThat(result.getNumber()).isZero();
+        assertThat(result.getSize()).isEqualTo(20);
+        assertThat(result.getTotalElements()).isEqualTo(1);
+        assertThat(result.getTotalPages()).isEqualTo(1);
+        assertThat(result.isLast()).isTrue();
+
+        verify(followRequestRepository)
+                .findAllByRecipient_UuidOrderByCreatedAtDescUuidDesc(userId, FIRST_PAGE);
+        verify(mapper).toDTO(requester);
     }
 
     @Test
@@ -1255,11 +1267,20 @@ class UserServiceTest {
 
         authenticateUser(userId);
 
-        when(followRequestRepository.findAllByRecipient_Uuid(userId))
-                .thenReturn(List.of());
+        when(followRequestRepository.findAllByRecipient_UuidOrderByCreatedAtDescUuidDesc(userId, FIRST_PAGE))
+                .thenReturn(Page.empty(FIRST_PAGE));
 
-        assertThat(service.getAllFollowRequests(userId))
-                .isEmpty();
+        Page<FollowRequestDTO> result =
+                service.getAllFollowRequests(userId, FIRST_PAGE);
+
+        assertThat(result.getContent()).isEmpty();
+        assertThat(result.getTotalElements()).isZero();
+        assertThat(result.getTotalPages()).isZero();
+        assertThat(result.getPageable()).isEqualTo(FIRST_PAGE);
+
+        verify(followRequestRepository)
+                .findAllByRecipient_UuidOrderByCreatedAtDescUuidDesc(userId, FIRST_PAGE);
+        verifyNoInteractions(mapper);
     }
 
     @Test
@@ -1270,10 +1291,52 @@ class UserServiceTest {
         authenticateUser(UUID.randomUUID());
 
         assertThatThrownBy(() ->
-                service.getAllFollowRequests(userId)
+                service.getAllFollowRequests(userId, FIRST_PAGE)
         ).isInstanceOf(AccessDeniedException.class);
 
-        verifyNoInteractions(followRequestRepository);
+        verifyNoInteractions(followRequestRepository, mapper);
+    }
+
+    @Test
+    void shouldReturnSecondPageOfFollowRequests() {
+
+        UUID userID = UUID.randomUUID();
+        authenticateUser(userID);
+
+        User requester = new User();
+        requester.setUuid(UUID.randomUUID());
+
+        FollowRequest request = new FollowRequest();
+        request.setUuid(UUID.randomUUID());
+        request.setRequester(requester);
+        request.setCreatedAt(LocalDateTime.now());
+
+        UserResponseDTO dto = mock(UserResponseDTO.class);
+
+        when(followRequestRepository.findAllByRecipient_UuidOrderByCreatedAtDescUuidDesc(userID, SECOND_PAGE))
+                .thenReturn(new PageImpl<>(List.of(request), SECOND_PAGE, 21));
+
+        when(mapper.toDTO(requester)).thenReturn(dto);
+
+        Page<FollowRequestDTO> result =
+                service.getAllFollowRequests(userID, SECOND_PAGE);
+
+        assertThat(result.getContent()).containsExactly(
+                new FollowRequestDTO(request.getUuid(), dto, request.getCreatedAt())
+        );
+
+        assertThat(result.getNumber()).isEqualTo(1);
+        assertThat(result.getSize()).isEqualTo(20);
+        assertThat(result.getNumberOfElements()).isEqualTo(1);
+        assertThat(result.getTotalElements()).isEqualTo(21);
+        assertThat(result.getTotalPages()).isEqualTo(2);
+        assertThat(result.hasPrevious()).isTrue();
+        assertThat(result.hasNext()).isFalse();
+        assertThat(result.isLast()).isTrue();
+
+        verify(followRequestRepository)
+                .findAllByRecipient_UuidOrderByCreatedAtDescUuidDesc(userID, SECOND_PAGE);
+        verify(mapper).toDTO(requester);
     }
 
     @Test
@@ -1466,8 +1529,7 @@ class UserServiceTest {
     @Test
     void shouldReturnAllUserFollowers() {
 
-        User user = new User();
-        user.setUuid(UUID.randomUUID());
+        UUID userID = UUID.randomUUID();
 
         User follower1 = new User();
         follower1.setUuid(UUID.randomUUID());
@@ -1475,38 +1537,53 @@ class UserServiceTest {
         User follower2 = new User();
         follower2.setUuid(UUID.randomUUID());
 
-        user.getFollowers().add(follower1);
-        user.getFollowers().add(follower2);
-
         UserResponseDTO dto1 = mock(UserResponseDTO.class);
         UserResponseDTO dto2 = mock(UserResponseDTO.class);
 
-        when(repository.findById(user.getUuid()))
-                .thenReturn(Optional.of(user));
+        when(repository.existsById(userID)).thenReturn(true);
+
+        when(repository.findFollowers(userID, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(follower1, follower2), FIRST_PAGE, 2));
 
         when(mapper.toDTO(follower1)).thenReturn(dto1);
         when(mapper.toDTO(follower2)).thenReturn(dto2);
 
-        Set<UserResponseDTO> result =
-                service.getAllUserFollowers(user.getUuid());
+        Page<UserResponseDTO> result =
+                service.getAllUserFollowers(userID, FIRST_PAGE);
 
-        assertThat(result).containsExactlyInAnyOrder(dto1, dto2);
+        assertThat(result.getContent()).containsExactly(dto1, dto2);
+        assertThat(result.getNumber()).isZero();
+        assertThat(result.getSize()).isEqualTo(20);
+        assertThat(result.getTotalElements()).isEqualTo(2);
+        assertThat(result.getTotalPages()).isEqualTo(1);
+        assertThat(result.isLast()).isTrue();
+
+        verify(repository).existsById(userID);
+        verify(repository).findFollowers(userID, FIRST_PAGE);
+        verify(mapper).toDTO(follower1);
+        verify(mapper).toDTO(follower2);
     }
 
     @Test
     void shouldReturnEmptyFollowers() {
 
-        User user = new User();
-        user.setUuid(UUID.randomUUID());
+        UUID userID = UUID.randomUUID();
 
-        when(repository.findById(user.getUuid()))
-                .thenReturn(Optional.of(user));
+        when(repository.existsById(userID)).thenReturn(true);
 
-        Set<UserResponseDTO> result =
-                service.getAllUserFollowers(user.getUuid());
+        when(repository.findFollowers(userID, FIRST_PAGE))
+                .thenReturn(Page.empty(FIRST_PAGE));
 
-        assertThat(result).isEmpty();
+        Page<UserResponseDTO> result =
+                service.getAllUserFollowers(userID, FIRST_PAGE);
 
+        assertThat(result.getContent()).isEmpty();
+        assertThat(result.getTotalElements()).isZero();
+        assertThat(result.getTotalPages()).isZero();
+        assertThat(result.getPageable()).isEqualTo(FIRST_PAGE);
+
+        verify(repository).existsById(userID);
+        verify(repository).findFollowers(userID, FIRST_PAGE);
         verifyNoInteractions(mapper);
     }
 
@@ -1515,21 +1592,56 @@ class UserServiceTest {
 
         UUID uuid = UUID.randomUUID();
 
-        when(repository.findById(uuid))
-                .thenReturn(Optional.empty());
+        when(repository.existsById(uuid)).thenReturn(false);
 
         assertThatThrownBy(() ->
-                service.getAllUserFollowers(uuid)
+                service.getAllUserFollowers(uuid, FIRST_PAGE)
         ).isInstanceOf(UserNotFoundException.class);
 
+        verify(repository).existsById(uuid);
+        verifyNoMoreInteractions(repository);
         verifyNoInteractions(mapper);
+    }
+
+    @Test
+    void shouldReturnSecondPageOfFollowers() {
+
+        UUID userID = UUID.randomUUID();
+
+        User follower = new User();
+        follower.setUuid(UUID.randomUUID());
+
+        UserResponseDTO dto = mock(UserResponseDTO.class);
+
+        when(repository.existsById(userID)).thenReturn(true);
+
+        when(repository.findFollowers(userID, SECOND_PAGE))
+                .thenReturn(new PageImpl<>(List.of(follower), SECOND_PAGE, 21));
+
+        when(mapper.toDTO(follower)).thenReturn(dto);
+
+        Page<UserResponseDTO> result =
+                service.getAllUserFollowers(userID, SECOND_PAGE);
+
+        assertThat(result.getContent()).containsExactly(dto);
+
+        assertThat(result.getNumber()).isEqualTo(1);
+        assertThat(result.getSize()).isEqualTo(20);
+        assertThat(result.getNumberOfElements()).isEqualTo(1);
+        assertThat(result.getTotalElements()).isEqualTo(21);
+        assertThat(result.getTotalPages()).isEqualTo(2);
+        assertThat(result.hasPrevious()).isTrue();
+        assertThat(result.hasNext()).isFalse();
+        assertThat(result.isLast()).isTrue();
+
+        verify(repository).findFollowers(userID, SECOND_PAGE);
+        verify(mapper).toDTO(follower);
     }
 
     @Test
     void shouldReturnAllUserFollowing() {
 
-        User user = new User();
-        user.setUuid(UUID.randomUUID());
+        UUID userID = UUID.randomUUID();
 
         User following1 = new User();
         following1.setUuid(UUID.randomUUID());
@@ -1537,38 +1649,53 @@ class UserServiceTest {
         User following2 = new User();
         following2.setUuid(UUID.randomUUID());
 
-        user.getFollowing().add(following1);
-        user.getFollowing().add(following2);
-
         UserResponseDTO dto1 = mock(UserResponseDTO.class);
         UserResponseDTO dto2 = mock(UserResponseDTO.class);
 
-        when(repository.findById(user.getUuid()))
-                .thenReturn(Optional.of(user));
+        when(repository.existsById(userID)).thenReturn(true);
+
+        when(repository.findFollowing(userID, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(following1, following2), FIRST_PAGE, 2));
 
         when(mapper.toDTO(following1)).thenReturn(dto1);
         when(mapper.toDTO(following2)).thenReturn(dto2);
 
-        Set<UserResponseDTO> result =
-                service.getAllUserFollowing(user.getUuid());
+        Page<UserResponseDTO> result =
+                service.getAllUserFollowing(userID, FIRST_PAGE);
 
-        assertThat(result).containsExactlyInAnyOrder(dto1, dto2);
+        assertThat(result.getContent()).containsExactly(dto1, dto2);
+        assertThat(result.getNumber()).isZero();
+        assertThat(result.getSize()).isEqualTo(20);
+        assertThat(result.getTotalElements()).isEqualTo(2);
+        assertThat(result.getTotalPages()).isEqualTo(1);
+        assertThat(result.isLast()).isTrue();
+
+        verify(repository).existsById(userID);
+        verify(repository).findFollowing(userID, FIRST_PAGE);
+        verify(mapper).toDTO(following1);
+        verify(mapper).toDTO(following2);
     }
 
     @Test
     void shouldReturnEmptyFollowing() {
 
-        User user = new User();
-        user.setUuid(UUID.randomUUID());
+        UUID userID = UUID.randomUUID();
 
-        when(repository.findById(user.getUuid()))
-                .thenReturn(Optional.of(user));
+        when(repository.existsById(userID)).thenReturn(true);
 
-        Set<UserResponseDTO> result =
-                service.getAllUserFollowing(user.getUuid());
+        when(repository.findFollowing(userID, FIRST_PAGE))
+                .thenReturn(Page.empty(FIRST_PAGE));
 
-        assertThat(result).isEmpty();
+        Page<UserResponseDTO> result =
+                service.getAllUserFollowing(userID, FIRST_PAGE);
 
+        assertThat(result.getContent()).isEmpty();
+        assertThat(result.getTotalElements()).isZero();
+        assertThat(result.getTotalPages()).isZero();
+        assertThat(result.getPageable()).isEqualTo(FIRST_PAGE);
+
+        verify(repository).existsById(userID);
+        verify(repository).findFollowing(userID, FIRST_PAGE);
         verifyNoInteractions(mapper);
     }
 
@@ -1577,14 +1704,50 @@ class UserServiceTest {
 
         UUID uuid = UUID.randomUUID();
 
-        when(repository.findById(uuid))
-                .thenReturn(Optional.empty());
+        when(repository.existsById(uuid)).thenReturn(false);
 
         assertThatThrownBy(() ->
-                service.getAllUserFollowing(uuid)
+                service.getAllUserFollowing(uuid, FIRST_PAGE)
         ).isInstanceOf(UserNotFoundException.class);
 
+        verify(repository).existsById(uuid);
+        verifyNoMoreInteractions(repository);
         verifyNoInteractions(mapper);
+    }
+
+    @Test
+    void shouldReturnSecondPageOfFollowing() {
+
+        UUID userID = UUID.randomUUID();
+
+        User following = new User();
+        following.setUuid(UUID.randomUUID());
+
+        UserResponseDTO dto = mock(UserResponseDTO.class);
+
+        when(repository.existsById(userID)).thenReturn(true);
+
+        when(repository.findFollowing(userID, SECOND_PAGE))
+                .thenReturn(new PageImpl<>(List.of(following), SECOND_PAGE, 21));
+
+        when(mapper.toDTO(following)).thenReturn(dto);
+
+        Page<UserResponseDTO> result =
+                service.getAllUserFollowing(userID, SECOND_PAGE);
+
+        assertThat(result.getContent()).containsExactly(dto);
+
+        assertThat(result.getNumber()).isEqualTo(1);
+        assertThat(result.getSize()).isEqualTo(20);
+        assertThat(result.getNumberOfElements()).isEqualTo(1);
+        assertThat(result.getTotalElements()).isEqualTo(21);
+        assertThat(result.getTotalPages()).isEqualTo(2);
+        assertThat(result.hasPrevious()).isTrue();
+        assertThat(result.hasNext()).isFalse();
+        assertThat(result.isLast()).isTrue();
+
+        verify(repository).findFollowing(userID, SECOND_PAGE);
+        verify(mapper).toDTO(following);
     }
 
     @Test
@@ -1615,40 +1778,24 @@ class UserServiceTest {
 
         authenticateForFollowStatus(userID);
 
-        User user = new User();
-        user.setUuid(userID);
+        when(repository.existsById(userID)).thenReturn(true);
 
-        User following = new User();
-        following.setUuid(followingID);
+        when(repository.findFollowingIds(userID))
+                .thenReturn(Set.of(followingID));
 
-        User requested = new User();
-        requested.setUuid(requestedID);
-
-        user.getFollowing().add(following);
-
-        FollowRequest request = FollowRequest.builder()
-                .requester(user)
-                .recipient(requested)
-                .build();
-
-        when(repository.findById(userID))
-                .thenReturn(Optional.of(user));
-
-        when(followRequestRepository.findAllByRequester_Uuid(userID))
-                .thenReturn(List.of(request));
+        when(followRequestRepository.findRequestedIds(userID))
+                .thenReturn(Set.of(requestedID));
 
         FollowStatusDTO result = service.getFollowStatus(userID);
 
-        assertThat(result.following())
-                .containsExactly(followingID);
+        assertThat(result.following()).containsExactly(followingID);
+        assertThat(result.requested()).containsExactly(requestedID);
 
-        assertThat(result.requested())
-                .containsExactly(requestedID);
-
-        verify(repository).findById(userID);
-
-        verify(followRequestRepository)
-                .findAllByRequester_Uuid(userID);
+        verify(repository).existsById(userID);
+        verify(repository).findFollowingIds(userID);
+        verify(followRequestRepository).findRequestedIds(userID);
+        verifyNoMoreInteractions(repository, followRequestRepository);
+        verifyNoInteractions(mapper);
     }
 
     @Test
@@ -1658,19 +1805,23 @@ class UserServiceTest {
 
         authenticateForFollowStatus(userID);
 
-        User user = new User();
-        user.setUuid(userID);
+        when(repository.existsById(userID)).thenReturn(true);
 
-        when(repository.findById(userID))
-                .thenReturn(Optional.of(user));
+        when(repository.findFollowingIds(userID))
+                .thenReturn(Set.of());
 
-        when(followRequestRepository.findAllByRequester_Uuid(userID))
-                .thenReturn(List.of());
+        when(followRequestRepository.findRequestedIds(userID))
+                .thenReturn(Set.of());
 
         FollowStatusDTO result = service.getFollowStatus(userID);
 
         assertThat(result.following()).isEmpty();
         assertThat(result.requested()).isEmpty();
+
+        verify(repository).existsById(userID);
+        verify(repository).findFollowingIds(userID);
+        verify(followRequestRepository).findRequestedIds(userID);
+        verifyNoInteractions(mapper);
     }
 
     @Test
@@ -1680,13 +1831,45 @@ class UserServiceTest {
 
         authenticateForFollowStatus(userID);
 
-        when(repository.findById(userID))
-                .thenReturn(Optional.empty());
+        when(repository.existsById(userID)).thenReturn(false);
 
         assertThatThrownBy(() -> service.getFollowStatus(userID))
                 .isInstanceOf(UserNotFoundException.class);
 
-        verifyNoInteractions(followRequestRepository);
+        verify(repository).existsById(userID);
+        verifyNoMoreInteractions(repository);
+        verifyNoInteractions(followRequestRepository, mapper);
+    }
+
+    @Test
+    void shouldReturnMultipleFollowingAndRequestedIds() {
+
+        UUID userID = UUID.randomUUID();
+        UUID following1 = UUID.randomUUID();
+        UUID following2 = UUID.randomUUID();
+        UUID requested1 = UUID.randomUUID();
+        UUID requested2 = UUID.randomUUID();
+
+        authenticateForFollowStatus(userID);
+
+        when(repository.existsById(userID)).thenReturn(true);
+
+        when(repository.findFollowingIds(userID))
+                .thenReturn(Set.of(following1, following2));
+
+        when(followRequestRepository.findRequestedIds(userID))
+                .thenReturn(Set.of(requested1, requested2));
+
+        FollowStatusDTO result = service.getFollowStatus(userID);
+
+        assertThat(result.following())
+                .containsExactlyInAnyOrder(following1, following2);
+        assertThat(result.requested())
+                .containsExactlyInAnyOrder(requested1, requested2);
+
+        verify(repository).findFollowingIds(userID);
+        verify(followRequestRepository).findRequestedIds(userID);
+        verifyNoInteractions(mapper);
     }
 
     @Test
@@ -1725,28 +1908,24 @@ class UserServiceTest {
         when(repository.findById(userID))
                 .thenReturn(Optional.of(requester));
 
-        when(repository.findUserByNameOrUsername(
-                eq(userID),
-                eq("gabriel"),
-                any(Limit.class)
-        )).thenReturn(List.of(firstUser, secondUser));
+        when(repository.findUserByNameOrUsername(userID, "gabriel", FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(firstUser, secondUser), FIRST_PAGE, 2));
 
         when(mapper.toDTO(firstUser)).thenReturn(firstDTO);
         when(mapper.toDTO(secondUser)).thenReturn(secondDTO);
 
-        List<UserResponseDTO> result =
-                service.searchUsers(userID, "gabriel");
+        Page<UserResponseDTO> result =
+                service.searchUsers(userID, "gabriel", FIRST_PAGE);
 
-        assertThat(result).containsExactly(firstDTO, secondDTO);
+        assertThat(result.getContent()).containsExactly(firstDTO, secondDTO);
+        assertThat(result.getNumber()).isZero();
+        assertThat(result.getSize()).isEqualTo(20);
+        assertThat(result.getTotalElements()).isEqualTo(2);
+        assertThat(result.getTotalPages()).isEqualTo(1);
+        assertThat(result.isLast()).isTrue();
 
-        verify(repository).findUserByNameOrUsername(
-                eq(userID),
-                eq("gabriel"),
-                argThat(limit ->
-                        limit.isLimited() && limit.max() == 20
-                )
-        );
-
+        verify(repository).findById(userID);
+        verify(repository).findUserByNameOrUsername(userID, "gabriel", FIRST_PAGE);
         verify(mapper).toDTO(firstUser);
         verify(mapper).toDTO(secondUser);
     }
@@ -1769,30 +1948,25 @@ class UserServiceTest {
         when(repository.findById(userID))
                 .thenReturn(Optional.of(requester));
 
-        when(repository.findUserByNameOrUsername(
-                eq(userID),
-                eq("ga"),
-                any(Limit.class)
-        )).thenReturn(List.of(target));
+        when(repository.findUserByNameOrUsername(userID, "ga", FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(target), FIRST_PAGE, 1));
 
         when(mapper.toDTO(target)).thenReturn(expectedDTO);
 
-        List<UserResponseDTO> result =
-                service.searchUsers(userID, "  ga  ");
+        Page<UserResponseDTO> result =
+                service.searchUsers(userID, "  ga  ", FIRST_PAGE);
 
-        assertThat(result).containsExactly(expectedDTO);
+        assertThat(result.getContent()).containsExactly(expectedDTO);
+        assertThat(result.getPageable()).isEqualTo(FIRST_PAGE);
 
-        verify(repository).findUserByNameOrUsername(
-                eq(userID),
-                eq("ga"),
-                any(Limit.class)
-        );
+        verify(repository).findUserByNameOrUsername(userID, "ga", FIRST_PAGE);
+        verify(mapper).toDTO(target);
     }
 
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {" ", "   ", "g", " g "})
-    void shouldReturnEmptyListWhenSearchQueryIsInvalid(String query) {
+    void shouldReturnEmptyPageWhenSearchQueryIsInvalid(String query) {
 
         UUID userID = UUID.randomUUID();
 
@@ -1804,10 +1978,13 @@ class UserServiceTest {
         when(repository.findById(userID))
                 .thenReturn(Optional.of(requester));
 
-        List<UserResponseDTO> result =
-                service.searchUsers(userID, query);
+        Page<UserResponseDTO> result =
+                service.searchUsers(userID, query, SECOND_PAGE);
 
-        assertThat(result).isEmpty();
+        assertThat(result.getContent()).isEmpty();
+        assertThat(result.getTotalElements()).isZero();
+        assertThat(result.getTotalPages()).isZero();
+        assertThat(result.getPageable()).isEqualTo(SECOND_PAGE);
 
         verify(repository).findById(userID);
         verifyNoMoreInteractions(repository);
@@ -1815,7 +1992,7 @@ class UserServiceTest {
     }
 
     @Test
-    void shouldReturnEmptyListWhenNoUsersMatchQuery() {
+    void shouldReturnEmptyPageWhenNoUsersMatchQuery() {
 
         UUID userID = UUID.randomUUID();
 
@@ -1827,18 +2004,60 @@ class UserServiceTest {
         when(repository.findById(userID))
                 .thenReturn(Optional.of(requester));
 
-        when(repository.findUserByNameOrUsername(
-                eq(userID),
-                eq("inexistente"),
-                any(Limit.class)
-        )).thenReturn(List.of());
+        when(repository.findUserByNameOrUsername(userID, "inexistente", FIRST_PAGE))
+                .thenReturn(Page.empty(FIRST_PAGE));
 
-        List<UserResponseDTO> result =
-                service.searchUsers(userID, "inexistente");
+        Page<UserResponseDTO> result =
+                service.searchUsers(userID, "inexistente", FIRST_PAGE);
 
-        assertThat(result).isEmpty();
+        assertThat(result.getContent()).isEmpty();
+        assertThat(result.getTotalElements()).isZero();
+        assertThat(result.getTotalPages()).isZero();
+        assertThat(result.getPageable()).isEqualTo(FIRST_PAGE);
 
+        verify(repository).findUserByNameOrUsername(userID, "inexistente", FIRST_PAGE);
         verifyNoInteractions(mapper);
+    }
+
+    @Test
+    void shouldReturnSecondPageOfSearchResults() {
+
+        UUID userID = UUID.randomUUID();
+
+        authenticateForFollowStatus(userID);
+
+        User requester = new User();
+        requester.setUuid(userID);
+
+        User target = new User();
+        target.setUuid(UUID.randomUUID());
+
+        UserResponseDTO dto = mock(UserResponseDTO.class);
+
+        when(repository.findById(userID))
+                .thenReturn(Optional.of(requester));
+
+        when(repository.findUserByNameOrUsername(userID, "gabriel", SECOND_PAGE))
+                .thenReturn(new PageImpl<>(List.of(target), SECOND_PAGE, 21));
+
+        when(mapper.toDTO(target)).thenReturn(dto);
+
+        Page<UserResponseDTO> result =
+                service.searchUsers(userID, "gabriel", SECOND_PAGE);
+
+        assertThat(result.getContent()).containsExactly(dto);
+
+        assertThat(result.getNumber()).isEqualTo(1);
+        assertThat(result.getSize()).isEqualTo(20);
+        assertThat(result.getNumberOfElements()).isEqualTo(1);
+        assertThat(result.getTotalElements()).isEqualTo(21);
+        assertThat(result.getTotalPages()).isEqualTo(2);
+        assertThat(result.hasPrevious()).isTrue();
+        assertThat(result.hasNext()).isFalse();
+        assertThat(result.isLast()).isTrue();
+
+        verify(repository).findUserByNameOrUsername(userID, "gabriel", SECOND_PAGE);
+        verify(mapper).toDTO(target);
     }
 
     @Test
@@ -1852,7 +2071,7 @@ class UserServiceTest {
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() ->
-                service.searchUsers(userID, "gabriel")
+                service.searchUsers(userID, "gabriel", FIRST_PAGE)
         ).isInstanceOf(UserNotFoundException.class);
 
         verify(repository).findById(userID);

@@ -24,6 +24,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -31,7 +34,7 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 
 import java.time.LocalDateTime;
 import java.util.Optional;
-import java.util.Set;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.*;
@@ -62,6 +65,8 @@ class CommentServiceTest {
     private User user;
     private User anotherUser;
     private Memory memory;
+
+    private static final PageRequest FIRST_PAGE = PageRequest.of(0, 10);
 
     private static final String TEXT = "Uma memória maravilhosa!";
     private static final String UPDATED_TEXT = "Uma lembrança especial!";
@@ -865,9 +870,6 @@ class CommentServiceTest {
                 UUID.randomUUID(), anotherUser, memory, UPDATED_TEXT
         );
 
-        memory.getComments().add(firstComment);
-        memory.getComments().add(secondComment);
-
         CommentResponseDTO firstResponse =
                 createCommentResponse(firstComment);
 
@@ -877,39 +879,54 @@ class CommentServiceTest {
         when(memoryRepository.findById(memoryID))
                 .thenReturn(Optional.of(memory));
 
+        when(repository.findAllByMemory_UuidOrderByCreatedAtAscUuidAsc(memoryID, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(firstComment, secondComment), FIRST_PAGE, 2));
+
         when(mapper.toDTO(firstComment))
                 .thenReturn(firstResponse);
 
         when(mapper.toDTO(secondComment))
                 .thenReturn(secondResponse);
 
-        Set<CommentResponseDTO> result =
-                service.getAllMemoryComments(userID, memoryID);
+        Page<CommentResponseDTO> result =
+                service.getAllMemoryComments(userID, memoryID, FIRST_PAGE);
 
-        assertThat(result).containsExactlyInAnyOrder(
+        assertThat(result.getContent()).containsExactly(
                 firstResponse, secondResponse
         );
+        assertThat(result.getTotalElements()).isEqualTo(2);
+        assertThat(result.getTotalPages()).isEqualTo(1);
+        assertThat(result.getNumber()).isZero();
+        assertThat(result.getSize()).isEqualTo(FIRST_PAGE.getPageSize());
+
+        verify(repository).findAllByMemory_UuidOrderByCreatedAtAscUuidAsc(memoryID, FIRST_PAGE);
 
         verify(mapper).toDTO(firstComment);
         verify(mapper).toDTO(secondComment);
-        verifyNoInteractions(repository, userRepository);
+        verifyNoInteractions(userRepository);
     }
 
     @Test
-    void shouldReturnEmptySetWhenMemoryHasNoComments() {
+    void shouldReturnEmptyPageWhenMemoryHasNoComments() {
         authenticateUser(userID);
 
         when(memoryRepository.findById(memoryID))
                 .thenReturn(Optional.of(memory));
 
-        Set<CommentResponseDTO> result =
-                service.getAllMemoryComments(userID, memoryID);
+        when(repository.findAllByMemory_UuidOrderByCreatedAtAscUuidAsc(memoryID, FIRST_PAGE))
+                .thenReturn(Page.empty(FIRST_PAGE));
 
-        assertThat(result).isEmpty();
+        Page<CommentResponseDTO> result =
+                service.getAllMemoryComments(userID, memoryID, FIRST_PAGE);
 
-        verifyNoInteractions(
-                repository, mapper, userRepository
-        );
+        assertThat(result.getContent()).isEmpty();
+        assertThat(result.getTotalElements()).isZero();
+        assertThat(result.getTotalPages()).isZero();
+        assertThat(result.getNumber()).isZero();
+        assertThat(result.getSize()).isEqualTo(FIRST_PAGE.getPageSize());
+
+        verify(repository).findAllByMemory_UuidOrderByCreatedAtAscUuidAsc(memoryID, FIRST_PAGE);
+        verifyNoInteractions(mapper, userRepository);
     }
 
     @Test
@@ -922,21 +939,27 @@ class CommentServiceTest {
                 commentID, anotherUser, memory, TEXT
         );
 
-        memory.getComments().add(comment);
-
         CommentResponseDTO response =
                 createCommentResponse(comment);
 
         when(memoryRepository.findById(memoryID))
                 .thenReturn(Optional.of(memory));
 
+        when(repository.findAllByMemory_UuidOrderByCreatedAtAscUuidAsc(memoryID, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(comment), FIRST_PAGE, 1));
+
         when(mapper.toDTO(comment))
                 .thenReturn(response);
 
-        Set<CommentResponseDTO> result =
-                service.getAllMemoryComments(userID, memoryID);
+        Page<CommentResponseDTO> result =
+                service.getAllMemoryComments(userID, memoryID, FIRST_PAGE);
 
-        assertThat(result).containsExactly(response);
+        assertThat(result.getContent()).containsExactly(response);
+        assertThat(result.getTotalElements()).isEqualTo(1);
+
+        verify(repository).findAllByMemory_UuidOrderByCreatedAtAscUuidAsc(memoryID, FIRST_PAGE);
+        verify(mapper).toDTO(comment);
+        verifyNoInteractions(userRepository);
     }
 
     @Test
@@ -950,21 +973,27 @@ class CommentServiceTest {
                 commentID, user, memory, TEXT
         );
 
-        memory.getComments().add(comment);
-
         CommentResponseDTO response =
                 createCommentResponse(comment);
 
         when(memoryRepository.findById(memoryID))
                 .thenReturn(Optional.of(memory));
 
+        when(repository.findAllByMemory_UuidOrderByCreatedAtAscUuidAsc(memoryID, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(comment), FIRST_PAGE, 1));
+
         when(mapper.toDTO(comment))
                 .thenReturn(response);
 
-        Set<CommentResponseDTO> result =
-                service.getAllMemoryComments(userID, memoryID);
+        Page<CommentResponseDTO> result =
+                service.getAllMemoryComments(userID, memoryID, FIRST_PAGE);
 
-        assertThat(result).containsExactly(response);
+        assertThat(result.getContent()).containsExactly(response);
+        assertThat(result.getTotalElements()).isEqualTo(1);
+
+        verify(repository).findAllByMemory_UuidOrderByCreatedAtAscUuidAsc(memoryID, FIRST_PAGE);
+        verify(mapper).toDTO(comment);
+        verifyNoInteractions(userRepository);
     }
 
     @Test
@@ -980,21 +1009,27 @@ class CommentServiceTest {
                 commentID, anotherUser, memory, TEXT
         );
 
-        memory.getComments().add(comment);
-
         CommentResponseDTO response =
                 createCommentResponse(comment);
 
         when(memoryRepository.findById(memoryID))
                 .thenReturn(Optional.of(memory));
 
+        when(repository.findAllByMemory_UuidOrderByCreatedAtAscUuidAsc(memoryID, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(comment), FIRST_PAGE, 1));
+
         when(mapper.toDTO(comment))
                 .thenReturn(response);
 
-        Set<CommentResponseDTO> result =
-                service.getAllMemoryComments(userID, memoryID);
+        Page<CommentResponseDTO> result =
+                service.getAllMemoryComments(userID, memoryID, FIRST_PAGE);
 
-        assertThat(result).containsExactly(response);
+        assertThat(result.getContent()).containsExactly(response);
+        assertThat(result.getTotalElements()).isEqualTo(1);
+
+        verify(repository).findAllByMemory_UuidOrderByCreatedAtAscUuidAsc(memoryID, FIRST_PAGE);
+        verify(mapper).toDTO(comment);
+        verifyNoInteractions(userRepository);
     }
 
     @Test
@@ -1008,7 +1043,7 @@ class CommentServiceTest {
                 .thenReturn(Optional.of(memory));
 
         assertThatThrownBy(() ->
-                service.getAllMemoryComments(userID, memoryID)
+                service.getAllMemoryComments(userID, memoryID, FIRST_PAGE)
         ).isInstanceOf(MemoryNotFoundException.class);
 
         verifyNoInteractions(
@@ -1029,7 +1064,7 @@ class CommentServiceTest {
                 .thenReturn(Optional.of(memory));
 
         assertThatThrownBy(() ->
-                service.getAllMemoryComments(userID, memoryID)
+                service.getAllMemoryComments(userID, memoryID, FIRST_PAGE)
         ).isInstanceOf(MemoryNotFoundException.class);
 
         verifyNoInteractions(
@@ -1049,7 +1084,7 @@ class CommentServiceTest {
                 .thenReturn(Optional.of(memory));
 
         assertThatThrownBy(() ->
-                service.getAllMemoryComments(userID, memoryID)
+                service.getAllMemoryComments(userID, memoryID, FIRST_PAGE)
         ).isInstanceOf(MemoryNotFoundException.class);
 
         verifyNoInteractions(
@@ -1065,7 +1100,7 @@ class CommentServiceTest {
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() ->
-                service.getAllMemoryComments(userID, memoryID)
+                service.getAllMemoryComments(userID, memoryID, FIRST_PAGE)
         ).isInstanceOf(MemoryNotFoundException.class);
 
         verifyNoInteractions(
@@ -1076,7 +1111,7 @@ class CommentServiceTest {
     @Test
     void shouldRejectUnauthenticatedCommentListing() {
         assertThatThrownBy(() ->
-                service.getAllMemoryComments(userID, memoryID)
+                service.getAllMemoryComments(userID, memoryID, FIRST_PAGE)
         )
                 .isInstanceOf(AccessDeniedException.class)
                 .hasMessage("Acesso negado");
@@ -1094,7 +1129,7 @@ class CommentServiceTest {
         authenticateUser(anotherUser.getUuid());
 
         assertThatThrownBy(() ->
-                service.getAllMemoryComments(userID, memoryID)
+                service.getAllMemoryComments(userID, memoryID, FIRST_PAGE)
         )
                 .isInstanceOf(AccessDeniedException.class)
                 .hasMessage("Acesso negado");
@@ -1105,6 +1140,71 @@ class CommentServiceTest {
                 memoryRepository,
                 userRepository
         );
+    }
+
+    @Test
+    void shouldReturnRequestedCommentPagePreservingPaginationMetadata() {
+        authenticateUser(userID);
+
+        PageRequest pageable = PageRequest.of(1, 10);
+
+        Comment comment = createComment(
+                commentID, anotherUser, memory, TEXT
+        );
+
+        CommentResponseDTO response = createCommentResponse(comment);
+
+        when(memoryRepository.findById(memoryID))
+                .thenReturn(Optional.of(memory));
+
+        when(repository.findAllByMemory_UuidOrderByCreatedAtAscUuidAsc(memoryID, pageable))
+                .thenReturn(new PageImpl<>(List.of(comment), pageable, 11));
+
+        when(mapper.toDTO(comment))
+                .thenReturn(response);
+
+        Page<CommentResponseDTO> result =
+                service.getAllMemoryComments(userID, memoryID, pageable);
+
+        assertThat(result.getContent()).containsExactly(response);
+        assertThat(result.getNumber()).isEqualTo(1);
+        assertThat(result.getSize()).isEqualTo(10);
+        assertThat(result.getTotalElements()).isEqualTo(11);
+        assertThat(result.getTotalPages()).isEqualTo(2);
+        assertThat(result.isLast()).isTrue();
+        assertThat(result.hasNext()).isFalse();
+
+        verify(memoryRepository).findById(memoryID);
+        verify(repository).findAllByMemory_UuidOrderByCreatedAtAscUuidAsc(memoryID, pageable);
+        verify(mapper).toDTO(comment);
+        verifyNoInteractions(userRepository);
+    }
+
+    @Test
+    void shouldReturnEmptyPageBeyondLastCommentPageWithoutLosingTotal() {
+        authenticateUser(userID);
+
+        PageRequest pageable = PageRequest.of(2, 10);
+
+        when(memoryRepository.findById(memoryID))
+                .thenReturn(Optional.of(memory));
+
+        when(repository.findAllByMemory_UuidOrderByCreatedAtAscUuidAsc(memoryID, pageable))
+                .thenReturn(new PageImpl<>(List.of(), pageable, 11));
+
+        Page<CommentResponseDTO> result =
+                service.getAllMemoryComments(userID, memoryID, pageable);
+
+        assertThat(result.getContent()).isEmpty();
+        assertThat(result.getNumber()).isEqualTo(2);
+        assertThat(result.getSize()).isEqualTo(10);
+        assertThat(result.getTotalElements()).isEqualTo(11);
+        assertThat(result.getTotalPages()).isEqualTo(2);
+        assertThat(result.hasNext()).isFalse();
+
+        verify(memoryRepository).findById(memoryID);
+        verify(repository).findAllByMemory_UuidOrderByCreatedAtAscUuidAsc(memoryID, pageable);
+        verifyNoInteractions(mapper, userRepository);
     }
 
     @Test

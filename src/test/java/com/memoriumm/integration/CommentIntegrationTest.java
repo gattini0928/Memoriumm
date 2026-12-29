@@ -5,6 +5,7 @@ import com.memoriumm.dtos.LoginRequestDTO;
 import com.memoriumm.dtos.CreateCommentDTO;
 import com.memoriumm.dtos.UpdateCommentDTO;
 import com.memoriumm.entities.Comment;
+import com.memoriumm.entities.Memory;
 import com.memoriumm.entities.User;
 import com.memoriumm.enums.PrivacyTypes;
 import com.memoriumm.repositories.CommentRepository;
@@ -20,6 +21,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
@@ -33,6 +35,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.*;
@@ -255,7 +261,9 @@ class CommentIntegrationTest {
             AuthenticatedUser requester
     ) {
         UUID requestID = followRequestRepository
-                .findAllByRecipient_Uuid(recipient.uuid())
+                .findAllByRecipient_UuidOrderByCreatedAtDescUuidDesc(
+                        recipient.uuid(), Pageable.unpaged()
+                )
                 .stream()
                 .filter(request -> request.getRequester()
                         .getUuid().equals(requester.uuid()))
@@ -599,7 +607,7 @@ class CommentIntegrationTest {
         assertThat(result).hasStatus(HttpStatus.OK);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[*].uuid")
+                .extractingPath("$.content[*].uuid")
                 .asArray()
                 .containsExactlyInAnyOrder(
                         firstCommentID.toString(),
@@ -608,21 +616,33 @@ class CommentIntegrationTest {
                 .doesNotContain(unrelatedCommentID.toString());
 
         assertThat(result).bodyJson()
-                .extractingPath("$[*].text")
+                .extractingPath("$.content[*].text")
                 .asArray()
                 .containsExactlyInAnyOrder(TEXT, UPDATED_TEXT);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[*].author.uuid")
+                .extractingPath("$.content[*].author.uuid")
                 .asArray()
                 .containsExactlyInAnyOrder(
                         owner.uuid().toString(),
                         viewer.uuid().toString()
                 );
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.number")
+                .isEqualTo(0);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.totalElements")
+                .isEqualTo(2);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.totalPages")
+                .isEqualTo(1);
     }
 
     @Test
-    void shouldReturnEmptyArrayWhenMemoryHasNoComments()
+    void shouldReturnEmptyPageWhenMemoryHasNoComments()
             throws Exception {
         AuthenticatedUser user =
                 createUser(PrivacyTypes.PUBLIC);
@@ -638,7 +658,166 @@ class CommentIntegrationTest {
 
         assertThat(result).hasStatus(HttpStatus.OK);
 
-        assertThat(result).bodyJson().isEqualTo("[]");
+        assertThat(result).bodyJson()
+                .extractingPath("$.content")
+                .asArray()
+                .isEmpty();
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.number")
+                .isEqualTo(0);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.totalElements")
+                .isEqualTo(0);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.totalPages")
+                .isEqualTo(0);
+    }
+
+    @Test
+    void shouldPaginateCommentsInChronologicalOrderWithoutDuplicates()
+            throws Exception {
+
+        AuthenticatedUser owner = createUser(PrivacyTypes.PUBLIC);
+        AuthenticatedUser viewer = createUser(PrivacyTypes.PUBLIC);
+
+        UUID memoryID = publishMemory(owner, PrivacyTypes.PUBLIC);
+        UUID unrelatedMemoryID = publishMemory(owner, PrivacyTypes.PUBLIC);
+
+        MvcTestResult emptyPage = mockMvc.get()
+                .uri("/comments/memory/{memoryID}", memoryID)
+                .header("Authorization", "Bearer " + viewer.token())
+                .exchange();
+
+        assertThat(emptyPage).hasStatus(HttpStatus.OK);
+
+        int pageSize = objectMapper.readTree(
+                emptyPage.getResponse().getContentAsString()
+        ).path("page").path("size").asInt();
+
+        assertThat(pageSize).isBetween(1, 50);
+
+        User author = userRepository.findById(owner.uuid())
+                .orElseThrow();
+
+        Memory memory = memoryRepository.findById(memoryID)
+                .orElseThrow();
+
+        LocalDateTime start = LocalDateTime.now().minusDays(1);
+        List<Comment> comments = new ArrayList<>();
+
+        for (int i = 0; i <= pageSize; i++) {
+            Comment comment = new Comment();
+            comment.setUser(author);
+            comment.setMemory(memory);
+            comment.setText("Comentário " + i);
+            comment.setCreatedAt(start.plusSeconds(i));
+            comments.add(comment);
+        }
+
+        List<UUID> commentIds = repository.saveAllAndFlush(comments)
+                .stream()
+                .map(Comment::getUuid)
+                .toList();
+
+        flushAndClear();
+
+        UUID unrelatedCommentID = publishComment(
+                viewer, unrelatedMemoryID, "Outro comentário"
+        );
+
+        List<String> expectedIds = repository.findAllById(commentIds)
+                .stream()
+                .sorted(Comparator.comparing(Comment::getCreatedAt)
+                        .thenComparing(comment -> comment.getUuid().toString()))
+                .map(comment -> comment.getUuid().toString())
+                .toList();
+
+        assertThat(expectedIds).hasSize(pageSize + 1);
+
+        MvcTestResult firstPage = mockMvc.get()
+                .uri("/comments/memory/{memoryID}?page=0", memoryID)
+                .header("Authorization", "Bearer " + viewer.token())
+                .exchange();
+
+        assertThat(firstPage).hasStatus(HttpStatus.OK);
+
+        assertThat(firstPage).bodyJson()
+                .extractingPath("$.content[*].uuid")
+                .asArray()
+                .containsExactlyElementsOf(expectedIds.subList(0, pageSize))
+                .doesNotContain(unrelatedCommentID.toString());
+
+        assertThat(firstPage).bodyJson()
+                .extractingPath("$.page.number")
+                .isEqualTo(0);
+
+        assertThat(firstPage).bodyJson()
+                .extractingPath("$.page.size")
+                .isEqualTo(pageSize);
+
+        assertThat(firstPage).bodyJson()
+                .extractingPath("$.page.totalElements")
+                .isEqualTo(pageSize + 1);
+
+        assertThat(firstPage).bodyJson()
+                .extractingPath("$.page.totalPages")
+                .isEqualTo(2);
+
+        MvcTestResult secondPage = mockMvc.get()
+                .uri("/comments/memory/{memoryID}?page=1", memoryID)
+                .header("Authorization", "Bearer " + viewer.token())
+                .exchange();
+
+        assertThat(secondPage).hasStatus(HttpStatus.OK);
+
+        assertThat(secondPage).bodyJson()
+                .extractingPath("$.content[*].uuid")
+                .asArray()
+                .containsExactly(expectedIds.getLast())
+                .doesNotContain(unrelatedCommentID.toString());
+
+        assertThat(secondPage).bodyJson()
+                .extractingPath("$.page.number")
+                .isEqualTo(1);
+
+        assertThat(secondPage).bodyJson()
+                .extractingPath("$.page.size")
+                .isEqualTo(pageSize);
+
+        assertThat(secondPage).bodyJson()
+                .extractingPath("$.page.totalElements")
+                .isEqualTo(pageSize + 1);
+
+        assertThat(secondPage).bodyJson()
+                .extractingPath("$.page.totalPages")
+                .isEqualTo(2);
+
+        MvcTestResult beyondLastPage = mockMvc.get()
+                .uri("/comments/memory/{memoryID}?page=2", memoryID)
+                .header("Authorization", "Bearer " + viewer.token())
+                .exchange();
+
+        assertThat(beyondLastPage).hasStatus(HttpStatus.OK);
+
+        assertThat(beyondLastPage).bodyJson()
+                .extractingPath("$.content")
+                .asArray()
+                .isEmpty();
+
+        assertThat(beyondLastPage).bodyJson()
+                .extractingPath("$.page.number")
+                .isEqualTo(2);
+
+        assertThat(beyondLastPage).bodyJson()
+                .extractingPath("$.page.totalElements")
+                .isEqualTo(pageSize + 1);
+
+        assertThat(beyondLastPage).bodyJson()
+                .extractingPath("$.page.totalPages")
+                .isEqualTo(2);
     }
 
     @Test
@@ -663,7 +842,7 @@ class CommentIntegrationTest {
         assertThat(result).hasStatus(HttpStatus.OK);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[*].uuid")
+                .extractingPath("$.content[*].uuid")
                 .asArray()
                 .containsExactly(commentID.toString());
     }
@@ -738,7 +917,7 @@ class CommentIntegrationTest {
         assertThat(approvedFollower).hasStatus(HttpStatus.OK);
 
         assertThat(approvedFollower).bodyJson()
-                .extractingPath("$[*].uuid")
+                .extractingPath("$.content[*].uuid")
                 .asArray()
                 .containsExactly(commentID.toString());
     }
@@ -1017,13 +1196,13 @@ class CommentIntegrationTest {
         assertThat(commentsResult).hasStatus(HttpStatus.OK);
 
         assertThat(commentsResult).bodyJson()
-                .extractingPath("$[*].uuid")
+                .extractingPath("$.content[*].uuid")
                 .asArray()
                 .containsExactly(remainingCommentID.toString());
     }
 
     @Test
-    void shouldAllowMemoryOwnerToDeleteAnotherUsersComment()
+    void shouldRejectMemoryOwnerDeletingAnotherUsersComment()
             throws Exception {
 
         AuthenticatedUser owner = createUser(PrivacyTypes.PUBLIC);

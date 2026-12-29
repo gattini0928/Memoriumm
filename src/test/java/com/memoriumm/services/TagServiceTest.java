@@ -23,11 +23,15 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -52,6 +56,8 @@ class TagServiceTest {
 
     private UUID userID;
     private User user;
+
+    private static final PageRequest FIRST_PAGE = PageRequest.of(0, 20);
 
     private static final int TAG_ID = 1;
     private static final String NAME = "Outono";
@@ -796,40 +802,51 @@ class TagServiceTest {
         TagResponseDTO firstDTO = createTagResponse(firstTag);
         TagResponseDTO secondDTO = createTagResponse(secondTag);
 
-        when(repository.findAllByCreatedBy_Uuid(userID))
-                .thenReturn(Set.of(firstTag, secondTag));
+        when(repository.findAllByCreatedBy_UuidOrderByIdAsc(userID, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(firstTag, secondTag), FIRST_PAGE, 2));
 
         when(mapper.toDTO(firstTag)).thenReturn(firstDTO);
         when(mapper.toDTO(secondTag)).thenReturn(secondDTO);
 
-        Set<TagResponseDTO> result = service.getAllUsersTags(userID);
+        Page<TagResponseDTO> result = service.getAllUsersTags(userID, FIRST_PAGE);
 
-        assertThat(result)
-                .containsExactlyInAnyOrder(firstDTO, secondDTO);
+        assertThat(result.getContent())
+                .containsExactly(firstDTO, secondDTO);
 
-        verify(repository).findAllByCreatedBy_Uuid(userID);
+        assertThat(result.getNumber()).isZero();
+        assertThat(result.getSize()).isEqualTo(20);
+        assertThat(result.getTotalElements()).isEqualTo(2);
+        assertThat(result.getTotalPages()).isEqualTo(1);
+        assertThat(result.isLast()).isTrue();
+
+        verify(repository).findAllByCreatedBy_UuidOrderByIdAsc(userID, FIRST_PAGE);
         verify(mapper).toDTO(firstTag);
         verify(mapper).toDTO(secondTag);
+        verifyNoInteractions(userRepository);
     }
 
     @Test
-    void shouldReturnEmptySetWhenUserHasNoTags() {
+    void shouldReturnEmptyPageWhenUserHasNoTags() {
         authenticateUser(userID);
 
-        when(repository.findAllByCreatedBy_Uuid(userID))
-                .thenReturn(Set.of());
+        when(repository.findAllByCreatedBy_UuidOrderByIdAsc(userID, FIRST_PAGE))
+                .thenReturn(Page.empty(FIRST_PAGE));
 
-        Set<TagResponseDTO> result = service.getAllUsersTags(userID);
+        Page<TagResponseDTO> result = service.getAllUsersTags(userID, FIRST_PAGE);
 
-        assertThat(result).isEmpty();
+        assertThat(result.getContent()).isEmpty();
+        assertThat(result.getNumber()).isZero();
+        assertThat(result.getSize()).isEqualTo(20);
+        assertThat(result.getTotalElements()).isZero();
+        assertThat(result.getTotalPages()).isZero();
 
-        verify(repository).findAllByCreatedBy_Uuid(userID);
-        verifyNoInteractions(mapper);
+        verify(repository).findAllByCreatedBy_UuidOrderByIdAsc(userID, FIRST_PAGE);
+        verifyNoInteractions(mapper, userRepository);
     }
 
     @Test
     void shouldRejectUnauthenticatedUserTagsAccess() {
-        assertThatThrownBy(() -> service.getAllUsersTags(userID))
+        assertThatThrownBy(() -> service.getAllUsersTags(userID, FIRST_PAGE))
                 .isInstanceOf(AccessDeniedException.class)
                 .hasMessage("Acesso negado");
 
@@ -840,7 +857,7 @@ class TagServiceTest {
     void shouldRejectAccessingAnotherUsersTags() {
         authenticateUser(UUID.randomUUID());
 
-        assertThatThrownBy(() -> service.getAllUsersTags(userID))
+        assertThatThrownBy(() -> service.getAllUsersTags(userID, FIRST_PAGE))
                 .isInstanceOf(AccessDeniedException.class)
                 .hasMessage("Acesso negado");
 
@@ -866,42 +883,53 @@ class TagServiceTest {
         TagResponseDTO firstDTO = createTagResponse(firstTag);
         TagResponseDTO secondDTO = createTagResponse(secondTag);
 
-        when(repository.findAllByVisibility(TagType.COMMUNITY))
-                .thenReturn(Set.of(firstTag, secondTag));
+        when(repository.findAllByVisibilityOrderByIdAsc(TagType.COMMUNITY, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(firstTag, secondTag), FIRST_PAGE, 2));
 
         when(mapper.toDTO(firstTag)).thenReturn(firstDTO);
         when(mapper.toDTO(secondTag)).thenReturn(secondDTO);
 
-        Set<TagResponseDTO> result =
-                service.getAllCommunityTags(userID);
+        Page<TagResponseDTO> result =
+                service.getAllCommunityTags(userID, FIRST_PAGE);
 
-        assertThat(result)
-                .containsExactlyInAnyOrder(firstDTO, secondDTO);
+        assertThat(result.getContent())
+                .containsExactly(firstDTO, secondDTO);
 
-        verify(repository).findAllByVisibility(TagType.COMMUNITY);
+        assertThat(result.getNumber()).isZero();
+        assertThat(result.getSize()).isEqualTo(20);
+        assertThat(result.getTotalElements()).isEqualTo(2);
+        assertThat(result.getTotalPages()).isEqualTo(1);
+        assertThat(result.isLast()).isTrue();
+
+        verify(repository).findAllByVisibilityOrderByIdAsc(TagType.COMMUNITY, FIRST_PAGE);
         verify(mapper).toDTO(firstTag);
         verify(mapper).toDTO(secondTag);
+        verifyNoInteractions(userRepository);
     }
 
     @Test
-    void shouldReturnEmptySetWhenNoCommunityTagsExist() {
+    void shouldReturnEmptyPageWhenNoCommunityTagsExist() {
         authenticateUser(userID);
 
-        when(repository.findAllByVisibility(TagType.COMMUNITY))
-                .thenReturn(Set.of());
+        when(repository.findAllByVisibilityOrderByIdAsc(TagType.COMMUNITY, FIRST_PAGE))
+                .thenReturn(Page.empty(FIRST_PAGE));
 
-        Set<TagResponseDTO> result =
-                service.getAllCommunityTags(userID);
+        Page<TagResponseDTO> result =
+                service.getAllCommunityTags(userID, FIRST_PAGE);
 
-        assertThat(result).isEmpty();
+        assertThat(result.getContent()).isEmpty();
+        assertThat(result.getNumber()).isZero();
+        assertThat(result.getSize()).isEqualTo(20);
+        assertThat(result.getTotalElements()).isZero();
+        assertThat(result.getTotalPages()).isZero();
 
-        verify(repository).findAllByVisibility(TagType.COMMUNITY);
-        verifyNoInteractions(mapper);
+        verify(repository).findAllByVisibilityOrderByIdAsc(TagType.COMMUNITY, FIRST_PAGE);
+        verifyNoInteractions(mapper, userRepository);
     }
 
     @Test
     void shouldRejectUnauthenticatedCommunityTagsAccess() {
-        assertThatThrownBy(() -> service.getAllCommunityTags(userID))
+        assertThatThrownBy(() -> service.getAllCommunityTags(userID, FIRST_PAGE))
                 .isInstanceOf(AccessDeniedException.class)
                 .hasMessage("Acesso negado");
 
@@ -912,11 +940,123 @@ class TagServiceTest {
     void shouldRejectCommunityTagsAccessWithAnotherUserID() {
         authenticateUser(UUID.randomUUID());
 
-        assertThatThrownBy(() -> service.getAllCommunityTags(userID))
+        assertThatThrownBy(() -> service.getAllCommunityTags(userID, FIRST_PAGE))
                 .isInstanceOf(AccessDeniedException.class)
                 .hasMessage("Acesso negado");
 
         verifyNoInteractions(repository, userRepository, mapper);
+    }
+
+    @Test
+    void shouldReturnRequestedPageOfUserTagsPreservingMetadata() {
+        authenticateUser(userID);
+
+        PageRequest pageable = PageRequest.of(1, 20);
+
+        Tag tag = createTag(
+                21, "Inverno", "snowflake", TagType.PRIVATE, user
+        );
+
+        TagResponseDTO expected = createTagResponse(tag);
+
+        when(repository.findAllByCreatedBy_UuidOrderByIdAsc(userID, pageable))
+                .thenReturn(new PageImpl<>(List.of(tag), pageable, 21));
+
+        when(mapper.toDTO(tag)).thenReturn(expected);
+
+        Page<TagResponseDTO> result =
+                service.getAllUsersTags(userID, pageable);
+
+        assertThat(result.getContent()).containsExactly(expected);
+        assertThat(result.getNumber()).isEqualTo(1);
+        assertThat(result.getSize()).isEqualTo(20);
+        assertThat(result.getTotalElements()).isEqualTo(21);
+        assertThat(result.getTotalPages()).isEqualTo(2);
+        assertThat(result.isLast()).isTrue();
+        assertThat(result.hasNext()).isFalse();
+
+        verify(repository).findAllByCreatedBy_UuidOrderByIdAsc(userID, pageable);
+        verify(mapper).toDTO(tag);
+        verifyNoInteractions(userRepository);
+    }
+
+    @Test
+    void shouldReturnEmptyUserTagPageBeyondLastPage() {
+        authenticateUser(userID);
+
+        PageRequest pageable = PageRequest.of(2, 20);
+
+        when(repository.findAllByCreatedBy_UuidOrderByIdAsc(userID, pageable))
+                .thenReturn(new PageImpl<>(List.of(), pageable, 21));
+
+        Page<TagResponseDTO> result =
+                service.getAllUsersTags(userID, pageable);
+
+        assertThat(result.getContent()).isEmpty();
+        assertThat(result.getNumber()).isEqualTo(2);
+        assertThat(result.getSize()).isEqualTo(20);
+        assertThat(result.getTotalElements()).isEqualTo(21);
+        assertThat(result.getTotalPages()).isEqualTo(2);
+        assertThat(result.hasNext()).isFalse();
+
+        verify(repository).findAllByCreatedBy_UuidOrderByIdAsc(userID, pageable);
+        verifyNoInteractions(mapper, userRepository);
+    }
+
+    @Test
+    void shouldReturnRequestedPageOfCommunityTagsPreservingMetadata() {
+        authenticateUser(userID);
+
+        PageRequest pageable = PageRequest.of(1, 20);
+
+        Tag tag = createTag(
+                21, "Inverno", "snowflake", TagType.COMMUNITY, user
+        );
+
+        TagResponseDTO expected = createTagResponse(tag);
+
+        when(repository.findAllByVisibilityOrderByIdAsc(TagType.COMMUNITY, pageable))
+                .thenReturn(new PageImpl<>(List.of(tag), pageable, 21));
+
+        when(mapper.toDTO(tag)).thenReturn(expected);
+
+        Page<TagResponseDTO> result =
+                service.getAllCommunityTags(userID, pageable);
+
+        assertThat(result.getContent()).containsExactly(expected);
+        assertThat(result.getNumber()).isEqualTo(1);
+        assertThat(result.getSize()).isEqualTo(20);
+        assertThat(result.getTotalElements()).isEqualTo(21);
+        assertThat(result.getTotalPages()).isEqualTo(2);
+        assertThat(result.isLast()).isTrue();
+        assertThat(result.hasNext()).isFalse();
+
+        verify(repository).findAllByVisibilityOrderByIdAsc(TagType.COMMUNITY, pageable);
+        verify(mapper).toDTO(tag);
+        verifyNoInteractions(userRepository);
+    }
+
+    @Test
+    void shouldReturnEmptyCommunityTagPageBeyondLastPage() {
+        authenticateUser(userID);
+
+        PageRequest pageable = PageRequest.of(2, 20);
+
+        when(repository.findAllByVisibilityOrderByIdAsc(TagType.COMMUNITY, pageable))
+                .thenReturn(new PageImpl<>(List.of(), pageable, 21));
+
+        Page<TagResponseDTO> result =
+                service.getAllCommunityTags(userID, pageable);
+
+        assertThat(result.getContent()).isEmpty();
+        assertThat(result.getNumber()).isEqualTo(2);
+        assertThat(result.getSize()).isEqualTo(20);
+        assertThat(result.getTotalElements()).isEqualTo(21);
+        assertThat(result.getTotalPages()).isEqualTo(2);
+        assertThat(result.hasNext()).isFalse();
+
+        verify(repository).findAllByVisibilityOrderByIdAsc(TagType.COMMUNITY, pageable);
+        verifyNoInteractions(mapper, userRepository);
     }
 
     @Test

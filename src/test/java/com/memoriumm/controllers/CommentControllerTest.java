@@ -29,7 +29,12 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.LocalDateTime;
-import java.util.Set;
+import java.util.List;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.config.EnableSpringDataWebSupport;
+import org.springframework.boot.test.context.TestConfiguration;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.*;
@@ -39,9 +44,15 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 @WebMvcTest(CommentController.class)
 @Import({
         SecurityConfig.class,
-        GlobalExceptionHandler.class
+        GlobalExceptionHandler.class,
+        CommentControllerTest.PageSerializationConfig.class
 })
 class CommentControllerTest {
+
+    @TestConfiguration(proxyBeanMethods = false)
+    @EnableSpringDataWebSupport(pageSerializationMode = EnableSpringDataWebSupport.PageSerializationMode.VIA_DTO)
+    static class PageSerializationConfig {
+    }
 
     @Autowired
     private MockMvcTester mockMvc;
@@ -675,8 +686,8 @@ class CommentControllerTest {
         CommentResponseDTO secondComment =
                 createCommentResponse(secondCommentID, UPDATED_TEXT);
 
-        when(service.getAllMemoryComments(userID, memoryID))
-                .thenReturn(Set.of(firstComment, secondComment));
+        when(service.getAllMemoryComments(eq(userID), eq(memoryID), any(Pageable.class)))
+                .thenAnswer(invocation -> new PageImpl<>(List.of(firstComment, secondComment), invocation.getArgument(2, Pageable.class), 2));
 
         MvcTestResult result = mockMvc.get()
                 .uri("/comments/memory/{memoryID}", memoryID)
@@ -687,7 +698,7 @@ class CommentControllerTest {
         assertThat(result).hasStatus(HttpStatus.OK);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[*].uuid")
+                .extractingPath("$.content[*].uuid")
                 .asArray()
                 .containsExactlyInAnyOrder(
                         commentID.toString(),
@@ -695,25 +706,50 @@ class CommentControllerTest {
                 );
 
         assertThat(result).bodyJson()
-                .extractingPath("$[*].text")
+                .extractingPath("$.content[*].text")
                 .asArray()
                 .containsExactlyInAnyOrder(TEXT, UPDATED_TEXT);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[*].memoryID")
+                .extractingPath("$.content[*].memoryID")
                 .asArray()
                 .containsExactly(
                         memoryID.toString(),
                         memoryID.toString()
                 );
 
-        verify(service).getAllMemoryComments(userID, memoryID);
+        verify(service).getAllMemoryComments(eq(userID), eq(memoryID), argThat(page -> page.getPageNumber() == 0));
     }
 
     @Test
-    void shouldReturnEmptyArrayWhenMemoryHasNoComments() {
-        when(service.getAllMemoryComments(userID, memoryID))
-                .thenReturn(Set.of());
+    void shouldRequestNextCommentPage() {
+        CommentResponseDTO comment = createCommentResponse(commentID, TEXT);
+
+        when(service.getAllMemoryComments(eq(userID), eq(memoryID), any(Pageable.class)))
+                .thenAnswer(invocation -> {
+                    Pageable pageable = invocation.getArgument(2);
+                    return new PageImpl<>(List.of(comment), pageable, pageable.getOffset() + 1);
+                });
+
+        MvcTestResult result = mockMvc.get()
+                .uri("/comments/memory/{memoryID}?page=1", memoryID)
+                .with(jwt().jwt(token -> token.subject(userID.toString())))
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.OK);
+        assertThat(result).bodyJson().extractingPath("$.page.number").isEqualTo(1);
+        assertThat(result).bodyJson().extractingPath("$.page.totalPages").isEqualTo(2);
+        assertThat(result).bodyJson().extractingPath("$.content[*].uuid")
+                .asArray().containsExactly(commentID.toString());
+
+        verify(service).getAllMemoryComments(eq(userID), eq(memoryID),
+                argThat(page -> page.getPageNumber() == 1));
+    }
+
+    @Test
+    void shouldReturnEmptyPageWhenMemoryHasNoComments() {
+        when(service.getAllMemoryComments(eq(userID), eq(memoryID), any(Pageable.class)))
+                .thenAnswer(invocation -> Page.empty(invocation.getArgument(2, Pageable.class)));
 
         MvcTestResult result = mockMvc.get()
                 .uri("/comments/memory/{memoryID}", memoryID)
@@ -723,14 +759,15 @@ class CommentControllerTest {
 
         assertThat(result).hasStatus(HttpStatus.OK);
 
-        assertThat(result).bodyJson().isEqualTo("[]");
+        assertThat(result).bodyJson().extractingPath("$.content").asArray().isEmpty();
+        assertThat(result).bodyJson().extractingPath("$.page.totalElements").isEqualTo(0);
 
-        verify(service).getAllMemoryComments(userID, memoryID);
+        verify(service).getAllMemoryComments(eq(userID), eq(memoryID), argThat(page -> page.getPageNumber() == 0));
     }
 
     @Test
     void shouldReturnNotFoundWhenListingInaccessibleMemoryComments() {
-        when(service.getAllMemoryComments(userID, memoryID))
+        when(service.getAllMemoryComments(eq(userID), eq(memoryID), any(Pageable.class)))
                 .thenThrow(new MemoryNotFoundException());
 
         MvcTestResult result = mockMvc.get()
@@ -741,12 +778,12 @@ class CommentControllerTest {
 
         assertThat(result).hasStatus(HttpStatus.NOT_FOUND);
 
-        verify(service).getAllMemoryComments(userID, memoryID);
+        verify(service).getAllMemoryComments(eq(userID), eq(memoryID), argThat(page -> page.getPageNumber() == 0));
     }
 
     @Test
     void shouldReturnForbiddenWhenServiceDeniesCommentListing() {
-        when(service.getAllMemoryComments(userID, memoryID))
+        when(service.getAllMemoryComments(eq(userID), eq(memoryID), any(Pageable.class)))
                 .thenThrow(new AccessDeniedException("Acesso negado"));
 
         MvcTestResult result = mockMvc.get()
@@ -757,7 +794,7 @@ class CommentControllerTest {
 
         assertThat(result).hasStatus(HttpStatus.FORBIDDEN);
 
-        verify(service).getAllMemoryComments(userID, memoryID);
+        verify(service).getAllMemoryComments(eq(userID), eq(memoryID), argThat(page -> page.getPageNumber() == 0));
     }
 
     @Test

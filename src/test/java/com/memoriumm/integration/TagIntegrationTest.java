@@ -22,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
@@ -36,7 +37,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.Arrays;
-import java.util.Set;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.*;
@@ -293,9 +295,9 @@ class TagIntegrationTest {
 
         flushAndClear();
 
-        Set<Tag> tags = repository.findAllByCreatedBy_Uuid(
-                user.uuid()
-        );
+        List<Tag> tags = repository.findAllByCreatedBy_UuidOrderByIdAsc(
+                user.uuid(), Pageable.unpaged()
+        ).getContent();
 
         assertThat(tags)
                 .extracting(Tag::getId)
@@ -360,9 +362,9 @@ class TagIntegrationTest {
 
         flushAndClear();
 
-        assertThat(repository.findAllByCreatedBy_Uuid(
-                user.uuid()
-        )).isEmpty();
+        assertThat(repository.findAllByCreatedBy_UuidOrderByIdAsc(
+                user.uuid(), Pageable.unpaged()
+        ).getContent()).isEmpty();
     }
 
     @Test
@@ -497,7 +499,9 @@ class TagIntegrationTest {
 
         assertThat(persistedTag.getName()).isEqualTo(NAME);
 
-        assertThat(repository.findAllByCreatedBy_Uuid(user.uuid()))
+        assertThat(repository.findAllByCreatedBy_UuidOrderByIdAsc(
+                user.uuid(), Pageable.unpaged()
+        ).getContent())
                 .hasSize(2);
     }
 
@@ -653,20 +657,32 @@ class TagIntegrationTest {
         assertThat(result).hasStatus(HttpStatus.OK);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[*].id")
+                .extractingPath("$.content[*].id")
                 .asArray()
                 .containsExactlyInAnyOrder(
                         privateTagID, communityTagID
                 );
 
         assertThat(result).bodyJson()
-                .extractingPath("$[*].visibility")
+                .extractingPath("$.content[*].visibility")
                 .asArray()
                 .containsExactlyInAnyOrder("PRIVATE", "COMMUNITY");
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.number")
+                .isEqualTo(0);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.totalElements")
+                .isEqualTo(2);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.totalPages")
+                .isEqualTo(1);
     }
 
     @Test
-    void shouldReturnEmptyArrayWhenAuthenticatedUserHasNoTags()
+    void shouldReturnEmptyPageWhenAuthenticatedUserHasNoTags()
             throws Exception {
         AuthenticatedUser user = createUser();
         AuthenticatedUser anotherUser = createUser();
@@ -681,7 +697,22 @@ class TagIntegrationTest {
                 .exchange();
 
         assertThat(result).hasStatus(HttpStatus.OK);
-        assertThat(result).bodyJson().isEqualTo("[]");
+        assertThat(result).bodyJson()
+                .extractingPath("$.content")
+                .asArray()
+                .isEmpty();
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.number")
+                .isEqualTo(0);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.totalElements")
+                .isEqualTo(0);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.totalPages")
+                .isEqualTo(0);
     }
 
     @Test
@@ -724,20 +755,32 @@ class TagIntegrationTest {
         assertThat(result).hasStatus(HttpStatus.OK);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[*].id")
+                .extractingPath("$.content[*].id")
                 .asArray()
                 .containsExactlyInAnyOrder(
                         firstTagID, secondTagID
                 );
 
         assertThat(result).bodyJson()
-                .extractingPath("$[*].visibility")
+                .extractingPath("$.content[*].visibility")
                 .asArray()
                 .containsExactly("COMMUNITY", "COMMUNITY");
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.number")
+                .isEqualTo(0);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.totalElements")
+                .isEqualTo(2);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.totalPages")
+                .isEqualTo(1);
     }
 
     @Test
-    void shouldReturnEmptyArrayWhenNoCommunityTagsExist()
+    void shouldReturnEmptyPageWhenNoCommunityTagsExist()
             throws Exception {
         AuthenticatedUser user = createUser();
 
@@ -753,7 +796,22 @@ class TagIntegrationTest {
                 .exchange();
 
         assertThat(result).hasStatus(HttpStatus.OK);
-        assertThat(result).bodyJson().isEqualTo("[]");
+        assertThat(result).bodyJson()
+                .extractingPath("$.content")
+                .asArray()
+                .isEmpty();
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.number")
+                .isEqualTo(0);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.totalElements")
+                .isEqualTo(0);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.totalPages")
+                .isEqualTo(0);
     }
 
     @Test
@@ -763,6 +821,160 @@ class TagIntegrationTest {
                 .exchange();
 
         assertThat(result).hasStatus(HttpStatus.UNAUTHORIZED);
+    }
+
+    private int readTagPageSize(
+            AuthenticatedUser viewer,
+            String endpoint
+    ) throws Exception {
+        MvcTestResult result = mockMvc.get()
+                .uri(endpoint)
+                .header("Authorization", "Bearer " + viewer.token())
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.OK);
+
+        int pageSize = objectMapper.readTree(
+                result.getResponse().getContentAsString()
+        ).path("page").path("size").asInt();
+
+        assertThat(pageSize).isBetween(1, 50);
+        return pageSize;
+    }
+
+    private Integer persistTag(
+            User creator,
+            String name,
+            TagType visibility
+    ) {
+        Tag tag = new Tag();
+        tag.setCreatedBy(creator);
+        tag.setName(name);
+        tag.setIcon(ICON);
+        tag.setVisibility(visibility);
+
+        return repository.saveAndFlush(tag).getId();
+    }
+
+    private void assertTagPage(
+            AuthenticatedUser viewer,
+            String endpoint,
+            int pageNumber,
+            int pageSize,
+            int totalElements,
+            List<Integer> expectedIds
+    ) {
+        MvcTestResult result = mockMvc.get()
+                .uri(endpoint + "?page=" + pageNumber)
+                .header("Authorization", "Bearer " + viewer.token())
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.OK);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.content[*].id")
+                .asArray()
+                .containsExactlyElementsOf(expectedIds);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.number")
+                .isEqualTo(pageNumber);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.size")
+                .isEqualTo(pageSize);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.totalElements")
+                .isEqualTo(totalElements);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.totalPages")
+                .isEqualTo((totalElements + pageSize - 1) / pageSize);
+    }
+
+    @Test
+    void shouldPaginateAuthenticatedUsersTagsInIdOrder()
+            throws Exception {
+        AuthenticatedUser user = createUser();
+        AuthenticatedUser anotherUser = createUser();
+
+        int pageSize = readTagPageSize(user, "/tags/user/all");
+
+        User creator = userRepository.findById(user.uuid())
+                .orElseThrow();
+
+        User anotherCreator = userRepository.findById(anotherUser.uuid())
+                .orElseThrow();
+
+        List<Integer> expectedIds = new ArrayList<>();
+
+        for (int i = 0; i <= pageSize; i++) {
+            TagType visibility = i % 2 == 0
+                    ? TagType.PRIVATE
+                    : TagType.COMMUNITY;
+
+            expectedIds.add(persistTag(
+                    creator, "Tag pessoal " + i, visibility
+            ));
+        }
+
+        persistTag(anotherCreator, "Tag de outro usuário", TagType.PRIVATE);
+        persistTag(anotherCreator, "Tag comunitária alheia", TagType.COMMUNITY);
+        createDefaultTag("Default Pagination Personal");
+
+        expectedIds.sort(Integer::compareTo);
+        flushAndClear();
+
+        assertTagPage(user, "/tags/user/all", 0, pageSize, pageSize + 1,
+                expectedIds.subList(0, pageSize));
+
+        assertTagPage(user, "/tags/user/all", 1, pageSize, pageSize + 1,
+                expectedIds.subList(pageSize, pageSize + 1));
+
+        assertTagPage(user, "/tags/user/all", 2, pageSize, pageSize + 1,
+                List.of());
+    }
+
+    @Test
+    void shouldPaginateOnlyCommunityTagsFromAllUsersInIdOrder()
+            throws Exception {
+        AuthenticatedUser user = createUser();
+        AuthenticatedUser anotherUser = createUser();
+
+        int pageSize = readTagPageSize(user, "/tags/all");
+
+        User creator = userRepository.findById(user.uuid())
+                .orElseThrow();
+
+        User anotherCreator = userRepository.findById(anotherUser.uuid())
+                .orElseThrow();
+
+        List<Integer> expectedIds = new ArrayList<>();
+
+        for (int i = 0; i <= pageSize; i++) {
+            User owner = i % 2 == 0 ? creator : anotherCreator;
+
+            expectedIds.add(persistTag(
+                    owner, "Tag comunitária " + i, TagType.COMMUNITY
+            ));
+        }
+
+        persistTag(creator, "Tag privada", TagType.PRIVATE);
+        persistTag(anotherCreator, "Outra tag privada", TagType.PRIVATE);
+        createDefaultTag("Default Pagination Community");
+
+        expectedIds.sort(Integer::compareTo);
+        flushAndClear();
+
+        assertTagPage(user, "/tags/all", 0, pageSize, pageSize + 1,
+                expectedIds.subList(0, pageSize));
+
+        assertTagPage(user, "/tags/all", 1, pageSize, pageSize + 1,
+                expectedIds.subList(pageSize, pageSize + 1));
+
+        assertTagPage(user, "/tags/all", 2, pageSize, pageSize + 1,
+                List.of());
     }
 
     @Test
@@ -833,9 +1045,9 @@ class TagIntegrationTest {
 
         assertThat(repository.findById(tagID)).isEmpty();
 
-        assertThat(repository.findAllByCreatedBy_Uuid(
-                user.uuid()
-        )).isEmpty();
+        assertThat(repository.findAllByCreatedBy_UuidOrderByIdAsc(
+                user.uuid(), Pageable.unpaged()
+        ).getContent()).isEmpty();
     }
 
     @ParameterizedTest

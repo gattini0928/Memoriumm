@@ -17,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
@@ -30,6 +31,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.*;
@@ -75,6 +79,7 @@ class MemoryIntegrationTest {
     private static final String PHOTO_KEY = "memories/test-photo.jpg";
     private static final String PHOTO_URL = "https://example.com/photo.jpg";
     private static final String PASSWORD = "Password123#";
+    private static final int MEMORY_PAGE_SIZE = 10;
 
     private record AuthenticatedUser(
             UUID uuid,
@@ -364,7 +369,9 @@ class MemoryIntegrationTest {
             AuthenticatedUser recipient
     ) {
         UUID requestID = followRequestRepository
-                .findAllByRecipient_Uuid(recipient.uuid())
+                .findAllByRecipient_UuidOrderByCreatedAtDescUuidDesc(
+                        recipient.uuid(), Pageable.unpaged()
+                )
                 .stream()
                 .filter(request -> request.getRequester()
                         .getUuid().equals(requester.uuid()))
@@ -499,9 +506,9 @@ class MemoryIntegrationTest {
         followUser(viewer, author);
 
         assertThat(
-                followRequestRepository.findAllByRecipient_Uuid(
-                        author.uuid()
-                )
+                followRequestRepository.findAllByRecipient_UuidOrderByCreatedAtDescUuidDesc(
+                        author.uuid(), Pageable.unpaged()
+                ).getContent()
         ).hasSize(1);
 
         MvcTestResult result = mockMvc.get()
@@ -616,12 +623,14 @@ class MemoryIntegrationTest {
         assertThat(result).hasStatus(HttpStatus.OK);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[*].uuid")
+                .extractingPath("$.content[*].uuid")
                 .asArray()
                 .containsExactlyInAnyOrder(
                         publicMemoryID.toString(),
                         privateMemoryID.toString()
                 );
+
+        assertMemoryPageMetadata(result, 0, 2);
     }
 
     @Test
@@ -640,7 +649,7 @@ class MemoryIntegrationTest {
 
         assertThat(result).hasStatus(HttpStatus.OK);
 
-        assertThat(result).bodyJson().isEqualTo("[]");
+        assertEmptyMemoryPage(result);
     }
 
     @Test
@@ -679,9 +688,11 @@ class MemoryIntegrationTest {
         assertThat(result).hasStatus(HttpStatus.OK);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[*].uuid")
+                .extractingPath("$.content[*].uuid")
                 .asArray()
                 .containsExactly(publicMemoryID.toString());
+
+        assertMemoryPageMetadata(result, 0, 1);
     }
 
     @Test
@@ -706,7 +717,7 @@ class MemoryIntegrationTest {
 
         assertThat(result).hasStatus(HttpStatus.OK);
 
-        assertThat(result).bodyJson().isEqualTo("[]");
+        assertEmptyMemoryPage(result);
     }
 
     @Test
@@ -735,9 +746,11 @@ class MemoryIntegrationTest {
         assertThat(result).hasStatus(HttpStatus.OK);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[*].uuid")
+                .extractingPath("$.content[*].uuid")
                 .asArray()
                 .containsExactly(publicMemoryID.toString());
+
+        assertMemoryPageMetadata(result, 0, 1);
     }
 
     @Test
@@ -762,12 +775,14 @@ class MemoryIntegrationTest {
         assertThat(result).hasStatus(HttpStatus.OK);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[*].uuid")
+                .extractingPath("$.content[*].uuid")
                 .asArray()
                 .containsExactlyInAnyOrder(
                         publicMemoryID.toString(),
                         privateMemoryID.toString()
                 );
+
+        assertMemoryPageMetadata(result, 0, 2);
     }
 
     @Test
@@ -841,13 +856,15 @@ class MemoryIntegrationTest {
         assertThat(result).hasStatus(HttpStatus.OK);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[*].uuid")
+                .extractingPath("$.content[*].uuid")
                 .asArray()
                 .containsExactlyInAnyOrder(
                         publicMemoryID.toString(),
                         followedMemoryID.toString(),
                         ownMemoryID.toString()
                 );
+
+        assertMemoryPageMetadata(result, 0, 3);
     }
 
     @Test
@@ -868,7 +885,7 @@ class MemoryIntegrationTest {
 
         assertThat(result).hasStatus(HttpStatus.OK);
 
-        assertThat(result).bodyJson().isEqualTo("[]");
+        assertEmptyMemoryPage(result);
     }
 
     @Test
@@ -884,7 +901,7 @@ class MemoryIntegrationTest {
 
         assertThat(result).hasStatus(HttpStatus.OK);
 
-        assertThat(result).bodyJson().isEqualTo("[]");
+        assertEmptyMemoryPage(result);
     }
 
     @Test
@@ -941,12 +958,14 @@ class MemoryIntegrationTest {
         assertThat(result).hasStatus(HttpStatus.OK);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[*].uuid")
+                .extractingPath("$.content[*].uuid")
                 .asArray()
                 .containsExactlyInAnyOrder(
                         publicMemoryID.toString(),
                         privateProfileMemoryID.toString()
                 );
+
+        assertMemoryPageMetadata(result, 0, 2);
     }
 
     @Test
@@ -967,7 +986,7 @@ class MemoryIntegrationTest {
 
         assertThat(result).hasStatus(HttpStatus.OK);
 
-        assertThat(result).bodyJson().isEqualTo("[]");
+        assertEmptyMemoryPage(result);
     }
 
     @Test
@@ -991,7 +1010,7 @@ class MemoryIntegrationTest {
         assertThat(beforeUnfollow).hasStatus(HttpStatus.OK);
 
         assertThat(beforeUnfollow).bodyJson()
-                .extractingPath("$[*].uuid")
+                .extractingPath("$.content[*].uuid")
                 .asArray()
                 .containsExactly(memoryID.toString());
 
@@ -1011,7 +1030,9 @@ class MemoryIntegrationTest {
 
         assertThat(result).hasStatus(HttpStatus.OK);
 
-        assertThat(result).bodyJson().isEqualTo("[]");
+        assertEmptyMemoryPage(result);
+
+        assertMemoryPageMetadata(beforeUnfollow, 0, 1);
     }
 
     @Test
@@ -1030,7 +1051,7 @@ class MemoryIntegrationTest {
 
         assertThat(result).hasStatus(HttpStatus.OK);
 
-        assertThat(result).bodyJson().isEqualTo("[]");
+        assertEmptyMemoryPage(result);
     }
 
     @Test
@@ -1040,6 +1061,396 @@ class MemoryIntegrationTest {
                 .exchange();
 
         assertThat(result).hasStatus(HttpStatus.UNAUTHORIZED);
+    }
+
+    private void assertMemoryPageMetadata(
+            MvcTestResult result,
+            int pageNumber,
+            int totalElements
+    ) {
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.number")
+                .isEqualTo(pageNumber);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.size")
+                .isEqualTo(MEMORY_PAGE_SIZE);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.totalElements")
+                .isEqualTo(totalElements);
+
+        assertThat(result).bodyJson()
+                .extractingPath("$.page.totalPages")
+                .isEqualTo((totalElements + MEMORY_PAGE_SIZE - 1) / MEMORY_PAGE_SIZE);
+    }
+
+    private void assertEmptyMemoryPage(MvcTestResult result) {
+        assertThat(result).bodyJson()
+                .extractingPath("$.content")
+                .asArray()
+                .isEmpty();
+
+        assertMemoryPageMetadata(result, 0, 0);
+    }
+
+    private MvcTestResult assertMemoryPage(
+            AuthenticatedUser viewer,
+            String endpoint,
+            int pageNumber,
+            int totalElements,
+            List<UUID> expectedIds
+    ) {
+        MvcTestResult result = mockMvc.get()
+                .uri(endpoint + "?page=" + pageNumber)
+                .header("Authorization", "Bearer " + viewer.token())
+                .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.OK);
+
+        if (expectedIds.isEmpty()) {
+            assertThat(result).bodyJson()
+                    .extractingPath("$.content")
+                    .asArray()
+                    .isEmpty();
+        } else {
+            assertThat(result).bodyJson()
+                    .extractingPath("$.content[*].uuid")
+                    .asArray()
+                    .containsExactlyElementsOf(
+                            expectedIds.stream().map(UUID::toString).toList()
+                    );
+        }
+
+        assertMemoryPageMetadata(result, pageNumber, totalElements);
+        return result;
+    }
+
+    private void assertTwoMemoryPages(
+            AuthenticatedUser viewer,
+            String endpoint,
+            List<UUID> expectedIds
+    ) {
+        assertThat(expectedIds).hasSize(MEMORY_PAGE_SIZE + 1);
+
+        assertMemoryPage(viewer, endpoint, 0, expectedIds.size(),
+                expectedIds.subList(0, MEMORY_PAGE_SIZE));
+
+        assertMemoryPage(viewer, endpoint, 1, expectedIds.size(),
+                expectedIds.subList(MEMORY_PAGE_SIZE, expectedIds.size()));
+
+        assertMemoryPage(viewer, endpoint, 2, expectedIds.size(),
+                List.of());
+    }
+
+    private Memory persistMemoryForPagination(
+            User author,
+            String title,
+            PrivacyTypes visibility,
+            boolean pinned,
+            LocalDateTime createdAt
+    ) {
+        Memory memory = Memory.builder()
+                .user(author)
+                .title(title)
+                .description(DESCRIPTION)
+                .photo(PHOTO_KEY)
+                .visibility(visibility)
+                .pinned(pinned)
+                .build();
+
+        memory = repository.saveAndFlush(memory);
+
+        entityManager.createQuery("""
+                UPDATE Memory m
+                SET m.createdAt = :createdAt
+                WHERE m.uuid = :memoryID
+                """)
+                .setParameter("createdAt", createdAt)
+                .setParameter("memoryID", memory.getUuid())
+                .executeUpdate();
+
+        entityManager.refresh(memory);
+
+        return memory;
+    }
+
+    private List<UUID> persistOrderedMemories(
+            User author,
+            int quantity,
+            PrivacyTypes visibility,
+            boolean pinned,
+            LocalDateTime start
+    ) {
+        List<UUID> ids = new ArrayList<>();
+
+        for (int i = 0; i < quantity; i++) {
+            Memory memory = persistMemoryForPagination(
+                    author,
+                    "Memória paginada " + i,
+                    visibility,
+                    pinned,
+                    start.plusMinutes(i)
+            );
+
+            ids.add(memory.getUuid());
+        }
+
+        return new ArrayList<>(ids.reversed());
+    }
+
+    @Test
+    void shouldPaginateOwnMemoriesInDescendingCreationOrder()
+            throws Exception {
+        AuthenticatedUser owner = createUser(PrivacyTypes.PRIVATE);
+        AuthenticatedUser anotherUser = createUser(PrivacyTypes.PUBLIC);
+
+        User author = userRepository.findById(owner.uuid()).orElseThrow();
+        User other = userRepository.findById(anotherUser.uuid()).orElseThrow();
+
+        LocalDateTime start = LocalDateTime.now().minusDays(2);
+
+        List<UUID> expectedIds = new ArrayList<>();
+
+        for (int i = 0; i <= MEMORY_PAGE_SIZE; i++) {
+            PrivacyTypes visibility = i % 2 == 0
+                    ? PrivacyTypes.PUBLIC
+                    : PrivacyTypes.PRIVATE;
+
+            expectedIds.add(persistMemoryForPagination(
+                    author, "Minha memória " + i, visibility,
+                    false, start.plusMinutes(i)
+            ).getUuid());
+        }
+
+        persistMemoryForPagination(other, "Outra memória",
+                PrivacyTypes.PUBLIC, false, start.plusDays(1));
+
+        flushAndClear();
+
+        assertTwoMemoryPages(owner, "/memories/me", expectedIds.reversed());
+    }
+
+    @Test
+    void shouldPaginateVisibleProfileMemoriesBeforeApplyingPageLimits()
+            throws Exception {
+        AuthenticatedUser owner = createUser(PrivacyTypes.PRIVATE);
+        AuthenticatedUser viewer = createUser(PrivacyTypes.PUBLIC);
+
+        followUser(viewer, owner);
+        acceptFollowRequest(viewer, owner);
+
+        User author = userRepository.findById(owner.uuid()).orElseThrow();
+        User other = userRepository.findById(viewer.uuid()).orElseThrow();
+
+        LocalDateTime start = LocalDateTime.now().minusDays(2);
+
+        List<UUID> expectedIds = persistOrderedMemories(
+                author, MEMORY_PAGE_SIZE + 1, PrivacyTypes.PUBLIC,
+                false, start
+        );
+
+        persistMemoryForPagination(author, "Memória escondida",
+                PrivacyTypes.PRIVATE, false, start.plusDays(1));
+
+        persistMemoryForPagination(other, "Memória de outro perfil",
+                PrivacyTypes.PUBLIC, false, start.plusDays(1));
+
+        flushAndClear();
+
+        assertTwoMemoryPages(viewer, "/memories/user/" + owner.uuid(),
+                expectedIds);
+    }
+
+    @Test
+    void shouldPaginateForYouMemoriesByScoreAndCreationOrder()
+            throws Exception {
+        AuthenticatedUser viewer = createUser(PrivacyTypes.PUBLIC);
+        AuthenticatedUser publicOwner = createUser(PrivacyTypes.PUBLIC);
+        AuthenticatedUser followedOwner = createUser(PrivacyTypes.PRIVATE);
+        AuthenticatedUser privateOwner = createUser(PrivacyTypes.PRIVATE);
+
+        followUser(viewer, followedOwner);
+        acceptFollowRequest(viewer, followedOwner);
+
+        User publicAuthor = userRepository.findById(publicOwner.uuid()).orElseThrow();
+        User followedAuthor = userRepository.findById(followedOwner.uuid()).orElseThrow();
+        User privateAuthor = userRepository.findById(privateOwner.uuid()).orElseThrow();
+
+        LocalDateTime start = LocalDateTime.now().minusDays(2);
+
+        List<UUID> publicIds = persistOrderedMemories(
+                publicAuthor, MEMORY_PAGE_SIZE, PrivacyTypes.PUBLIC,
+                false, start
+        );
+
+        UUID boostedByFollow = persistMemoryForPagination(
+                followedAuthor, "Memória de perfil seguido",
+                PrivacyTypes.PUBLIC, false, start.minusDays(1)
+        ).getUuid();
+
+        persistMemoryForPagination(followedAuthor, "Memória privada seguida",
+                PrivacyTypes.PRIVATE, false, start.plusDays(1));
+
+        persistMemoryForPagination(privateAuthor, "Memória de perfil não seguido",
+                PrivacyTypes.PUBLIC, false, start.plusDays(1));
+
+        UUID boostedByHype = publicIds.removeLast();
+
+        flushAndClear();
+
+        MvcTestResult hypeResult = mockMvc.post()
+                .uri("/memories/autumn-hype/{memoryID}", boostedByHype)
+                .header("Authorization", "Bearer " + viewer.token())
+                .exchange();
+
+        assertThat(hypeResult).hasStatus(HttpStatus.OK);
+
+        flushAndClear();
+
+        List<UUID> expectedIds = new ArrayList<>();
+        expectedIds.add(boostedByFollow);
+        expectedIds.add(boostedByHype);
+        expectedIds.addAll(publicIds);
+
+        assertTwoMemoryPages(viewer, "/memories/for-you", expectedIds);
+    }
+
+    @Test
+    void shouldPaginateOnlyPublicMemoriesFromFollowedUsers()
+            throws Exception {
+        AuthenticatedUser viewer = createUser(PrivacyTypes.PUBLIC);
+        AuthenticatedUser followedOwner = createUser(PrivacyTypes.PRIVATE);
+        AuthenticatedUser unfollowedOwner = createUser(PrivacyTypes.PUBLIC);
+
+        followUser(viewer, followedOwner);
+        acceptFollowRequest(viewer, followedOwner);
+
+        User followed = userRepository.findById(followedOwner.uuid()).orElseThrow();
+        User unfollowed = userRepository.findById(unfollowedOwner.uuid()).orElseThrow();
+        User own = userRepository.findById(viewer.uuid()).orElseThrow();
+
+        LocalDateTime start = LocalDateTime.now().minusDays(2);
+
+        List<UUID> expectedIds = persistOrderedMemories(
+                followed, MEMORY_PAGE_SIZE + 1, PrivacyTypes.PUBLIC,
+                false, start
+        );
+
+        persistMemoryForPagination(followed, "Memória privada",
+                PrivacyTypes.PRIVATE, false, start.plusDays(1));
+
+        persistMemoryForPagination(unfollowed, "Memória não seguida",
+                PrivacyTypes.PUBLIC, false, start.plusDays(1));
+
+        persistMemoryForPagination(own, "Minha própria memória",
+                PrivacyTypes.PUBLIC, false, start.plusDays(1));
+
+        flushAndClear();
+
+        assertTwoMemoryPages(viewer, "/memories/following", expectedIds);
+    }
+
+    @Test
+    void shouldPaginateOnlyVisibleFavoriteMemories()
+            throws Exception {
+        AuthenticatedUser viewer = createUser(PrivacyTypes.PUBLIC);
+        AuthenticatedUser owner = createUser(PrivacyTypes.PUBLIC);
+
+        User favoriteOwner = userRepository.findById(viewer.uuid()).orElseThrow();
+        User author = userRepository.findById(owner.uuid()).orElseThrow();
+
+        LocalDateTime start = LocalDateTime.now().minusDays(2);
+
+        List<UUID> expectedIds = persistOrderedMemories(
+                author, MEMORY_PAGE_SIZE + 1, PrivacyTypes.PUBLIC,
+                false, start
+        );
+
+        favoriteOwner.getFavorites().addAll(repository.findAllById(expectedIds));
+
+        Memory hiddenFavorite = persistMemoryForPagination(
+                author, "Favorita que ficou privada",
+                PrivacyTypes.PRIVATE, false, start.plusDays(1)
+        );
+        favoriteOwner.getFavorites().add(hiddenFavorite);
+
+        persistMemoryForPagination(author, "Memória não favoritada",
+                PrivacyTypes.PUBLIC, false, start.plusDays(1));
+
+        userRepository.saveAndFlush(favoriteOwner);
+        flushAndClear();
+
+        MvcTestResult firstPage = assertMemoryPage(
+                viewer, "/memories/me/favorites", 0, expectedIds.size(),
+                expectedIds.subList(0, MEMORY_PAGE_SIZE)
+        );
+
+        assertThat(firstPage).bodyJson()
+                .extractingPath("$.content[*].favorited")
+                .asArray()
+                .hasSize(MEMORY_PAGE_SIZE)
+                .allMatch(Boolean.TRUE::equals);
+
+        MvcTestResult secondPage = assertMemoryPage(
+                viewer, "/memories/me/favorites", 1, expectedIds.size(),
+                expectedIds.subList(MEMORY_PAGE_SIZE, expectedIds.size())
+        );
+
+        assertThat(secondPage).bodyJson()
+                .extractingPath("$.content[0].favorited")
+                .isEqualTo(true);
+
+        assertMemoryPage(viewer, "/memories/me/favorites", 2,
+                expectedIds.size(), List.of());
+    }
+
+    @Test
+    void shouldPaginateOnlyOwnPinnedMemories()
+            throws Exception {
+        AuthenticatedUser owner = createUser(PrivacyTypes.PUBLIC);
+        AuthenticatedUser anotherUser = createUser(PrivacyTypes.PUBLIC);
+
+        User author = userRepository.findById(owner.uuid()).orElseThrow();
+        User other = userRepository.findById(anotherUser.uuid()).orElseThrow();
+
+        LocalDateTime start = LocalDateTime.now().minusDays(2);
+
+        List<UUID> expectedIds = persistOrderedMemories(
+                author, MEMORY_PAGE_SIZE + 1, PrivacyTypes.PUBLIC,
+                true, start
+        );
+
+        persistMemoryForPagination(author, "Memória não fixada",
+                PrivacyTypes.PUBLIC, false, start.plusDays(1));
+
+        persistMemoryForPagination(other, "Memória fixada de outro usuário",
+                PrivacyTypes.PUBLIC, true, start.plusDays(1));
+
+        flushAndClear();
+
+        MvcTestResult firstPage = assertMemoryPage(
+                owner, "/memories/me/pinned", 0, expectedIds.size(),
+                expectedIds.subList(0, MEMORY_PAGE_SIZE)
+        );
+
+        assertThat(firstPage).bodyJson()
+                .extractingPath("$.content[*].pinned")
+                .asArray()
+                .hasSize(MEMORY_PAGE_SIZE)
+                .allMatch(Boolean.TRUE::equals);
+
+        MvcTestResult secondPage = assertMemoryPage(
+                owner, "/memories/me/pinned", 1, expectedIds.size(),
+                expectedIds.subList(MEMORY_PAGE_SIZE, expectedIds.size())
+        );
+
+        assertThat(secondPage).bodyJson()
+                .extractingPath("$.content[0].pinned")
+                .isEqualTo(true);
+
+        assertMemoryPage(owner, "/memories/me/pinned", 2,
+                expectedIds.size(), List.of());
     }
 
     @Test
@@ -1325,7 +1736,7 @@ class MemoryIntegrationTest {
                 .exchange();
 
         assertThat(forYouResult).hasStatus(HttpStatus.OK);
-        assertThat(forYouResult).bodyJson().isEqualTo("[]");
+        assertEmptyMemoryPage(forYouResult);
 
         MvcTestResult followingResult = mockMvc.get()
                 .uri("/memories/following")
@@ -1333,7 +1744,7 @@ class MemoryIntegrationTest {
                 .exchange();
 
         assertThat(followingResult).hasStatus(HttpStatus.OK);
-        assertThat(followingResult).bodyJson().isEqualTo("[]");
+        assertEmptyMemoryPage(followingResult);
 
         MvcTestResult ownMemoriesResult = mockMvc.get()
                 .uri("/memories/me")
@@ -1341,7 +1752,7 @@ class MemoryIntegrationTest {
                 .exchange();
 
         assertThat(ownMemoriesResult).hasStatus(HttpStatus.OK);
-        assertThat(ownMemoriesResult).bodyJson().isEqualTo("[]");
+        assertEmptyMemoryPage(ownMemoriesResult);
     }
 
     @Test
@@ -2002,12 +2413,12 @@ class MemoryIntegrationTest {
         assertThat(firstResult).hasStatus(HttpStatus.OK);
 
         assertThat(firstResult).bodyJson()
-                .extractingPath("$[*].uuid")
+                .extractingPath("$.content[*].uuid")
                 .asArray()
                 .containsExactly(firstMemoryID.toString());
 
         assertThat(firstResult).bodyJson()
-                .extractingPath("$[0].favorited")
+                .extractingPath("$.content[0].favorited")
                 .isEqualTo(true);
 
         MvcTestResult secondResult = mockMvc.get()
@@ -2018,9 +2429,12 @@ class MemoryIntegrationTest {
         assertThat(secondResult).hasStatus(HttpStatus.OK);
 
         assertThat(secondResult).bodyJson()
-                .extractingPath("$[*].uuid")
+                .extractingPath("$.content[*].uuid")
                 .asArray()
                 .containsExactly(secondMemoryID.toString());
+
+        assertMemoryPageMetadata(firstResult, 0, 1);
+        assertMemoryPageMetadata(secondResult, 0, 1);
     }
 
     @Test
@@ -2060,7 +2474,7 @@ class MemoryIntegrationTest {
                 .exchange();
 
         assertThat(result).hasStatus(HttpStatus.OK);
-        assertThat(result).bodyJson().isEqualTo("[]");
+        assertEmptyMemoryPage(result);
     }
 
     @Test
@@ -2101,7 +2515,7 @@ class MemoryIntegrationTest {
                 .exchange();
 
         assertThat(result).hasStatus(HttpStatus.OK);
-        assertThat(result).bodyJson().isEqualTo("[]");
+        assertEmptyMemoryPage(result);
     }
 
     @Test
@@ -2139,7 +2553,7 @@ class MemoryIntegrationTest {
                 .exchange();
 
         assertThat(result).hasStatus(HttpStatus.OK);
-        assertThat(result).bodyJson().isEqualTo("[]");
+        assertEmptyMemoryPage(result);
     }
 
     @Test
@@ -2262,12 +2676,14 @@ class MemoryIntegrationTest {
         assertThat(result).hasStatus(HttpStatus.OK);
 
         assertThat(result).bodyJson()
-                .extractingPath("$[*].uuid")
+                .extractingPath("$.content[*].uuid")
                 .asArray()
                 .containsExactlyInAnyOrder(
                         publicMemoryID.toString(),
                         privateMemoryID.toString()
                 );
+
+        assertMemoryPageMetadata(result, 0, 2);
     }
 
     @Test
@@ -2365,7 +2781,7 @@ class MemoryIntegrationTest {
                 .exchange();
 
         assertThat(result).hasStatus(HttpStatus.OK);
-        assertThat(result).bodyJson().isEqualTo("[]");
+        assertEmptyMemoryPage(result);
 
         assertThat(repository.existsById(memoryID)).isTrue();
     }
@@ -2414,7 +2830,7 @@ class MemoryIntegrationTest {
         assertThat(pinnedResult).hasStatus(HttpStatus.OK);
 
         assertThat(pinnedResult).bodyJson()
-                .extractingPath("$[0].favorited")
+                .extractingPath("$.content[0].favorited")
                 .isEqualTo(true);
 
         MvcTestResult unfavoriteResult = mockMvc.post()
@@ -2441,6 +2857,8 @@ class MemoryIntegrationTest {
 
         assertThat(userRepository.findFavoriteIds(author.uuid()))
                 .isEmpty();
+
+        assertMemoryPageMetadata(pinnedResult, 0, 1);
     }
 
     @Test
