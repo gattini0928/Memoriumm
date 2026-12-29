@@ -49,4 +49,25 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     WHERE u.uuid = :userID
     """)
     Set<UUID> findFollowingIds(@Param("userID") UUID userID);
+    @Query("""
+    SELECT f FROM User u
+    JOIN u.followers f
+    WHERE u.uuid = :userID
+    ORDER BY f.username ASC
+    """)
+    Page<User> findFollowers(
+            @Param("userID") UUID userID,
+            Pageable pageable
+    );
+
+    @Query("""
+    SELECT f FROM User u
+    JOIN u.following f
+    WHERE u.uuid = :userID
+    ORDER BY f.username ASC
+    """)
+    Page<User> findFollowing(
+            @Param("userID") UUID userID,
+            Pageable pageable
+    );
 }

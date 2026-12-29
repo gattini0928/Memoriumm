@@ -151,6 +151,7 @@ public class UserService {
         return new LoginResponseDTO(accessToken, "Bearer");
     }
 
+    @Transactional(readOnly = true)
     public UserResponseDTO findUserById(UUID id) {
         User user = repository.findById(id)
                 .orElseThrow(UserNotFoundException::new);
@@ -312,36 +313,31 @@ public class UserService {
         followRequestRepository.delete(request);
     }
 
-    public Set<UserResponseDTO> getAllUserFollowers(UUID id) {
-        User user = repository.findById(id)
-                .orElseThrow(UserNotFoundException::new);
-
-        Set<User> userFollowers = user.getFollowers();
-        Set<UserResponseDTO> userFollowersDTO = new HashSet<>();
-
-        for (User userFollower : userFollowers) {
-            UserResponseDTO userFollowerDTO = mapper.toDTO(userFollower);
-            userFollowersDTO.add(userFollowerDTO);
+    @Transactional(readOnly = true)
+    public Page<UserResponseDTO> getAllUserFollowers(
+            UUID id,
+            Pageable pageable
+    ) {
+        if (!repository.existsById(id)) {
+            throw new UserNotFoundException();
         }
 
-        return userFollowersDTO;
+        return repository.findFollowers(id, pageable)
+                .map(mapper::toDTO);
     }
 
-    public Set<UserResponseDTO> getAllUserFollowing(UUID id) {
-        User user = repository.findById(id)
-                .orElseThrow(UserNotFoundException::new);
-
-        Set<User> userFollowing = user.getFollowing();
-        Set<UserResponseDTO> userFollowingDTO = new HashSet<>();
-
-        for (User following : userFollowing) {
-            UserResponseDTO followingDTO = mapper.toDTO(following);
-            userFollowingDTO.add(followingDTO);
+    @Transactional(readOnly = true)
+    public Page<UserResponseDTO> getAllUserFollowing(UUID id,
+                                                     Pageable pageable) {
+        if (!repository.existsById(id)) {
+            throw new UserNotFoundException();
         }
 
-        return userFollowingDTO;
+        return repository.findFollowing(id, pageable)
+                .map(mapper::toDTO);
     }
 
+    @Transactional
     public UserResponseDTO updateProfile(
             UUID id,
             UpdateProfileDTO dto

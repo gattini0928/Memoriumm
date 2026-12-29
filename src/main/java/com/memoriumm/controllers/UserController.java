@@ -161,8 +161,9 @@ public class UserController {
     }
 
     @GetMapping("/me/follow-requests")
-    public ResponseEntity<List<FollowRequestDTO>> getAllFollowRequests(
-            @AuthenticationPrincipal Jwt jwt
+    public ResponseEntity<Page<FollowRequestDTO>> getAllFollowRequests(
+            @AuthenticationPrincipal Jwt jwt,
+            @PageableDefault(size = 20) Pageable pageable
     ) {
 
         UUID userId = UUID.fromString(
@@ -170,7 +171,7 @@ public class UserController {
         );
 
         return ResponseEntity.ok(
-                service.getAllFollowRequests(userId)
+                service.getAllFollowRequests(userId, pageable)
         );
     }
 
@@ -218,19 +219,21 @@ public class UserController {
     }
 
     @GetMapping("/{id}/followers")
-    public ResponseEntity<Set<UserResponseDTO>> getAllUserFollowers(
-            @PathVariable UUID id
+    public ResponseEntity<Page<UserResponseDTO>> getAllUserFollowers(
+            @PathVariable UUID id,
+            @PageableDefault(size = 20) Pageable pageable
     ) {
-        Set<UserResponseDTO> followers = service.getAllUserFollowers(id);
+        Page<UserResponseDTO> followers = service.getAllUserFollowers(id, pageable);
 
         return ResponseEntity.ok(followers);
     }
 
     @GetMapping("/{id}/following")
-    public ResponseEntity<Set<UserResponseDTO>> getAllUserFollowing(
-            @PathVariable UUID id
+    public ResponseEntity<Page<UserResponseDTO>> getAllUserFollowing(
+            @PathVariable UUID id,
+            @PageableDefault(size = 20) Pageable pageable
     ) {
-        Set<UserResponseDTO> following = service.getAllUserFollowing(id);
+        Page<UserResponseDTO> following = service.getAllUserFollowing(id, pageable);
 
         return ResponseEntity.ok(following);
     }
