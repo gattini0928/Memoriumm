@@ -12,6 +12,8 @@ import com.memoriumm.mappers.TagMapper;
 import com.memoriumm.repositories.TagRepository;
 import com.memoriumm.repositories.UserRepository;
 import com.memoriumm.utils.RequireOwner;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -127,34 +129,27 @@ public class TagService {
     }
 
     @Transactional(readOnly = true)
-    public Set<TagResponseDTO> getAllUsersTags(UUID userID) {
-
+    public Page<TagResponseDTO> getAllUsersTags(
+            UUID userID,
+            Pageable pageable
+    ) {
         RequireOwner.requireOwner(userID);
 
-        Set<Tag> tags = repository.findAllByCreatedBy_Uuid(userID);
-
-        Set<TagResponseDTO> tagsDTOS = new HashSet<>();
-
-        for (Tag tag : tags) {
-            tagsDTOS.add(mapper.toDTO(tag));
-        }
-
-        return tagsDTOS;
+        return repository
+                .findAllByCreatedBy_UuidOrderByIdAsc(userID, pageable)
+                .map(mapper::toDTO);
     }
 
     @Transactional(readOnly = true)
-    public Set<TagResponseDTO> getAllCommunityTags(UUID userID) {
+    public Page<TagResponseDTO> getAllCommunityTags(
+            UUID userID,
+            Pageable pageable
+    ) {
         RequireOwner.requireOwner(userID);
 
-        Set<Tag> tags = repository.findAllByVisibility(TagType.COMMUNITY);
-
-        Set<TagResponseDTO> tagsDTOS = new HashSet<>();
-
-        for (Tag tag : tags) {
-            tagsDTOS.add(mapper.toDTO(tag));
-        }
-
-        return tagsDTOS;
+        return repository
+                .findAllByVisibilityOrderByIdAsc(TagType.COMMUNITY, pageable)
+                .map(mapper::toDTO);
     }
 
     @Transactional(readOnly = true)
@@ -171,6 +166,7 @@ public class TagService {
 
         return tagsDTOS;
     }
+
 
     @Transactional
     public void deleteTag(UUID userID, int tagID) {

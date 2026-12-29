@@ -14,6 +14,8 @@ import com.memoriumm.repositories.MemoryRepository;
 import com.memoriumm.repositories.UserRepository;
 import com.memoriumm.utils.MemoryAccess;
 import com.memoriumm.utils.RequireOwner;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -109,10 +111,11 @@ public class CommentService {
 
 
     @Transactional(readOnly = true)
-    public Set<CommentResponseDTO> getAllMemoryComments(
+    public Page<CommentResponseDTO> getAllMemoryComments(
             UUID userID,
-            UUID memoryID
-    ){
+            UUID memoryID,
+            Pageable pageable
+    ) {
         RequireOwner.requireOwner(userID);
 
         Memory memory = memoryRepository.findById(memoryID)
@@ -122,13 +125,12 @@ public class CommentService {
             throw new MemoryNotFoundException();
         }
 
-        Set<CommentResponseDTO> memoryComments = new HashSet<>();
-
-        for (Comment comment : memory.getComments()){
-            memoryComments.add(mapper.toDTO(comment));
-        }
-
-        return memoryComments;
+        return repository
+                .findAllByMemory_UuidOrderByCreatedAtAscUuidAsc(
+                        memoryID,
+                        pageable
+                )
+                .map(mapper::toDTO);
     }
 
     @Transactional
