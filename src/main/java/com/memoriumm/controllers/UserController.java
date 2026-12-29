@@ -1,11 +1,10 @@
-
 package com.memoriumm.controllers;
 
 import com.memoriumm.dtos.*;
 import com.memoriumm.services.UserService;
 import jakarta.validation.Valid;
-import org.apache.coyote.Response;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
@@ -15,19 +14,23 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 
 @RestController
 @RequestMapping("/users")
 public class UserController {
 
+    private static final int PAGE_SIZE = 20;
+
     private final UserService service;
 
     public UserController(UserService service) {
         this.service = service;
+    }
+
+    private static Pageable fixedPage(Pageable pageable) {
+        return PageRequest.of(pageable.getPageNumber(), PAGE_SIZE);
     }
 
     @PostMapping("/auth/signup")
@@ -67,7 +70,7 @@ public class UserController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<UserResponseDTO> userProfile(@PathVariable UUID id){
+    public ResponseEntity<UserResponseDTO> userProfile(@PathVariable UUID id) {
         return ResponseEntity.status(HttpStatus.OK).body(service.findUserById(id));
     }
 
@@ -75,14 +78,14 @@ public class UserController {
     public ResponseEntity<Page<UserResponseDTO>> searchProfile(
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam String query,
-            @PageableDefault(size = 20) Pageable pageable) {
-
+            @PageableDefault(size = PAGE_SIZE) Pageable pageable
+    ) {
         UUID id = UUID.fromString(
                 Objects.requireNonNull(jwt.getSubject())
         );
 
         return ResponseEntity.status(HttpStatus.OK)
-                .body(service.searchUsers(id, query, pageable));
+                .body(service.searchUsers(id, query, fixedPage(pageable)));
     }
 
     @PatchMapping("/me")
@@ -131,7 +134,7 @@ public class UserController {
 
         return ResponseEntity.noContent().build();
     }
-    
+
     @PostMapping("/{id}/follow")
     public ResponseEntity<Void> follow(
             @AuthenticationPrincipal Jwt jwt,
@@ -163,15 +166,14 @@ public class UserController {
     @GetMapping("/me/follow-requests")
     public ResponseEntity<Page<FollowRequestDTO>> getAllFollowRequests(
             @AuthenticationPrincipal Jwt jwt,
-            @PageableDefault(size = 20) Pageable pageable
+            @PageableDefault(size = PAGE_SIZE) Pageable pageable
     ) {
-
         UUID userId = UUID.fromString(
                 Objects.requireNonNull(jwt.getSubject())
         );
 
         return ResponseEntity.ok(
-                service.getAllFollowRequests(userId, pageable)
+                service.getAllFollowRequests(userId, fixedPage(pageable))
         );
     }
 
@@ -193,7 +195,6 @@ public class UserController {
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID requestId
     ) {
-
         UUID userId = UUID.fromString(
                 Objects.requireNonNull(jwt.getSubject())
         );
@@ -208,7 +209,6 @@ public class UserController {
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID requestId
     ) {
-
         UUID userId = UUID.fromString(
                 Objects.requireNonNull(jwt.getSubject())
         );
@@ -221,9 +221,10 @@ public class UserController {
     @GetMapping("/{id}/followers")
     public ResponseEntity<Page<UserResponseDTO>> getAllUserFollowers(
             @PathVariable UUID id,
-            @PageableDefault(size = 20) Pageable pageable
+            @PageableDefault(size = PAGE_SIZE) Pageable pageable
     ) {
-        Page<UserResponseDTO> followers = service.getAllUserFollowers(id, pageable);
+        Page<UserResponseDTO> followers =
+                service.getAllUserFollowers(id, fixedPage(pageable));
 
         return ResponseEntity.ok(followers);
     }
@@ -231,9 +232,10 @@ public class UserController {
     @GetMapping("/{id}/following")
     public ResponseEntity<Page<UserResponseDTO>> getAllUserFollowing(
             @PathVariable UUID id,
-            @PageableDefault(size = 20) Pageable pageable
+            @PageableDefault(size = PAGE_SIZE) Pageable pageable
     ) {
-        Page<UserResponseDTO> following = service.getAllUserFollowing(id, pageable);
+        Page<UserResponseDTO> following =
+                service.getAllUserFollowing(id, fixedPage(pageable));
 
         return ResponseEntity.ok(following);
     }

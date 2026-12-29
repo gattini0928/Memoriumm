@@ -16,6 +16,8 @@ import com.memoriumm.repositories.UserRepository;
 import com.memoriumm.utils.MemoryAccess;
 import com.memoriumm.utils.RequireOwner;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,7 +26,6 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.*;
-import java.util.stream.Collectors;
 
 @Service
 @Slf4j
@@ -191,33 +192,29 @@ public class MemoryService {
     }
 
     @Transactional(readOnly = true)
-    public Set<UserMemoryResponse> getAllUserMemories(UUID userID) {
-
+    public Page<UserMemoryResponse> getAllUserMemories(
+            UUID userID,
+            Pageable pageable
+    ) {
         RequireOwner.requireOwner(userID);
 
         Set<UUID> favoriteIds = userRepository.findFavoriteIds(userID);
 
-        Set<UserMemoryResponse> memories = new LinkedHashSet<>();
-
-        for (Memory memory : repository
-                .findAllByUser_UuidOrderByCreatedAtDesc(userID)) {
-
-            boolean favorited = favoriteIds.contains(memory.getUuid());
-
-            memories.add(
-                    mapper.toDTOUserMemory(memory, userID, favorited)
-            );
-        }
-
-        return memories;
+        return repository
+                .findAllByUser_UuidOrderByCreatedAtDescUuidDesc(userID, pageable)
+                .map(memory -> mapper.toDTOUserMemory(
+                        memory,
+                        userID,
+                        favoriteIds.contains(memory.getUuid())
+                ));
     }
 
     @Transactional(readOnly = true)
-    public Set<MemoryResponseDTO> getAllUserProfileMemories(
+    public Page<MemoryResponseDTO> getAllUserProfileMemories(
             UUID id,
-            UUID viewerID
+            UUID viewerID,
+            Pageable pageable
     ) {
-
         RequireOwner.requireOwner(viewerID);
 
         if (!userRepository.existsById(id)) {
@@ -226,66 +223,59 @@ public class MemoryService {
 
         Set<UUID> favoriteIds = userRepository.findFavoriteIds(viewerID);
 
-        Set<MemoryResponseDTO> memories = new LinkedHashSet<>();
-
-        for (Memory memory : repository
-                .findAllByUser_UuidOrderByCreatedAtDesc(id)) {
-
-            if (MemoryAccess.canViewMemory(memory, viewerID)) {
-
-                memories.add(
-                        mapper.toDTO(
-                                memory,
-                                viewerID,
-                                favoriteIds.contains(memory.getUuid())
-                        )
-                );
-            }
-        }
-
-        return memories;
+        return repository.findVisibleProfileMemories(
+                id,
+                viewerID,
+                PrivacyTypes.PUBLIC,
+                pageable
+        ).map(memory -> mapper.toDTO(
+                memory,
+                viewerID,
+                favoriteIds.contains(memory.getUuid())
+        ));
     }
 
     @Transactional(readOnly = true)
-    public Set<MemoryResponseDTO> getAllMemories(UUID viewerID) {
-
+    public Page<MemoryResponseDTO> getAllMemories(
+            UUID viewerID,
+            Pageable pageable
+    ) {
         RequireOwner.requireOwner(viewerID);
 
         Set<UUID> favoriteIds = userRepository.findFavoriteIds(viewerID);
 
         return repository.findForYouMemories(
-                        viewerID,
-                        PrivacyTypes.PUBLIC,
-                        PrivacyTypes.PUBLIC
-                )
-                .stream()
-                .map(memory -> mapper.toDTO(
-                        memory,
-                        viewerID,
-                        favoriteIds.contains(memory.getUuid())
-                ))
-                .collect(Collectors.toCollection(LinkedHashSet::new));
+                viewerID,
+                PrivacyTypes.PUBLIC,
+                PrivacyTypes.PUBLIC,
+                pageable
+        ).map(memory -> mapper.toDTO(
+                memory,
+                viewerID,
+                favoriteIds.contains(memory.getUuid())
+        ));
     }
 
     @Transactional(readOnly = true)
-    public Set<MemoryResponseDTO> getAllFollowingMemories(UUID viewerID) {
-
+    public Page<MemoryResponseDTO> getAllFollowingMemories(
+            UUID viewerID,
+            Pageable pageable
+    ) {
         RequireOwner.requireOwner(viewerID);
 
         Set<UUID> favoriteIds = userRepository.findFavoriteIds(viewerID);
 
         return repository
-                .findAllByVisibilityAndUser_Followers_UuidOrderByCreatedAtDesc(
+                .findAllByVisibilityAndUser_Followers_UuidOrderByCreatedAtDescUuidDesc(
                         PrivacyTypes.PUBLIC,
-                        viewerID
+                        viewerID,
+                        pageable
                 )
-                .stream()
                 .map(memory -> mapper.toDTO(
                         memory,
                         viewerID,
                         favoriteIds.contains(memory.getUuid())
-                ))
-                .collect(Collectors.toCollection(LinkedHashSet::new));
+                ));
     }
 
     @Transactional
@@ -512,18 +502,25 @@ public class MemoryService {
     }
 
     @Transactional(readOnly = true)
-    public Set<UserMemoryResponse> getAllUserFavoriteMemories(UUID userID) {
-
+    public Page<UserMemoryResponse> getAllUserFavoriteMemories(
+            UUID userID,
+            Pageable pageable
+    ) {
         RequireOwner.requireOwner(userID);
 
-        User user = userRepository.findById(userID)
-                .orElseThrow(UserNotFoundException::new);
+        if (!userRepository.existsById(userID)) {
+            throw new UserNotFoundException();
+        }
 
-        return user.getFavorites().stream()
-                .filter(memory -> MemoryAccess.canViewMemory(memory, userID))
-                .sorted(Comparator.comparing(Memory::getCreatedAt).reversed())
-                .map(memory -> mapper.toDTOUserMemory(memory, userID, true))
-                .collect(Collectors.toCollection(LinkedHashSet::new));
+        return repository.findVisibleFavoriteMemories(
+                userID,
+                PrivacyTypes.PUBLIC,
+                pageable
+        ).map(memory -> mapper.toDTOUserMemory(
+                memory,
+                userID,
+                true
+        ));
     }
 
     @Transactional
@@ -567,20 +564,23 @@ public class MemoryService {
     }
 
     @Transactional(readOnly = true)
-    public Set<UserMemoryResponse> getAllUserPinnedMemories(UUID userID) {
-
+    public Page<UserMemoryResponse> getAllUserPinnedMemories(
+            UUID userID,
+            Pageable pageable
+    ) {
         RequireOwner.requireOwner(userID);
 
         Set<UUID> favoriteIds = userRepository.findFavoriteIds(userID);
 
         return repository
-                .findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDesc(userID)
-                .stream()
+                .findAllByUser_UuidAndPinnedTrueOrderByCreatedAtDescUuidDesc(
+                        userID,
+                        pageable
+                )
                 .map(memory -> mapper.toDTOUserMemory(
                         memory,
                         userID,
                         favoriteIds.contains(memory.getUuid())
-                ))
-                .collect(Collectors.toCollection(LinkedHashSet::new));
+                ));
     }
 }

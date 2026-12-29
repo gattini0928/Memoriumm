@@ -3,6 +3,10 @@ package com.memoriumm.controllers;
 import com.memoriumm.dtos.*;
 import com.memoriumm.services.MemoryService;
 import jakarta.validation.Valid;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -11,17 +15,22 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 
 @RestController
 @RequestMapping("/memories")
 public class MemoryController {
 
+    private static final int PAGE_SIZE = 10;
+
     private final MemoryService service;
 
     public MemoryController(MemoryService service) {
         this.service = service;
+    }
+
+    private static Pageable fixedPage(Pageable pageable) {
+        return PageRequest.of(pageable.getPageNumber(), PAGE_SIZE);
     }
 
     @PostMapping(
@@ -32,7 +41,6 @@ public class MemoryController {
             @Valid @ModelAttribute CreateMemoryDTO dto,
             @AuthenticationPrincipal Jwt jwt
     ) {
-
         UUID id = UUID.fromString(jwt.getSubject());
 
         MemoryResponseDTO memoryResponseDTO = service.publish(
@@ -64,86 +72,92 @@ public class MemoryController {
     }
 
     @GetMapping("/me")
-    public ResponseEntity<Set<UserMemoryResponse>> userMemories(
-            @AuthenticationPrincipal Jwt jwt
+    public ResponseEntity<Page<UserMemoryResponse>> userMemories(
+            @AuthenticationPrincipal Jwt jwt,
+            @PageableDefault(size = PAGE_SIZE) Pageable pageable
     ) {
         UUID userID = UUID.fromString(
                 Objects.requireNonNull(jwt.getSubject())
         );
 
-        Set<UserMemoryResponse> memories =
-                service.getAllUserMemories(userID);
+        Page<UserMemoryResponse> memories =
+                service.getAllUserMemories(userID, fixedPage(pageable));
 
         return ResponseEntity.ok(memories);
     }
 
     @GetMapping("/user/{userID}")
-    public ResponseEntity<Set<MemoryResponseDTO>> userProfileMemories(
+    public ResponseEntity<Page<MemoryResponseDTO>> userProfileMemories(
             @AuthenticationPrincipal Jwt jwt,
-            @PathVariable UUID userID
+            @PathVariable UUID userID,
+            @PageableDefault(size = PAGE_SIZE) Pageable pageable
     ) {
         UUID viewerID = UUID.fromString(
                 Objects.requireNonNull(jwt.getSubject())
         );
 
-        Set<MemoryResponseDTO> memories =
-                service.getAllUserProfileMemories(userID, viewerID);
+        Page<MemoryResponseDTO> memories =
+                service.getAllUserProfileMemories(userID, viewerID, fixedPage(pageable));
 
         return ResponseEntity.ok(memories);
     }
 
     @GetMapping("/for-you")
-    public ResponseEntity<Set<MemoryResponseDTO>> allMemories(
-            @AuthenticationPrincipal Jwt jwt
+    public ResponseEntity<Page<MemoryResponseDTO>> allMemories(
+            @AuthenticationPrincipal Jwt jwt,
+            @PageableDefault(size = PAGE_SIZE) Pageable pageable
     ) {
         UUID viewerID = UUID.fromString(
                 Objects.requireNonNull(jwt.getSubject())
         );
 
-        Set<MemoryResponseDTO> memories =
-                service.getAllMemories(viewerID);
+        Page<MemoryResponseDTO> memories =
+                service.getAllMemories(viewerID, fixedPage(pageable));
 
         return ResponseEntity.ok(memories);
     }
 
     @GetMapping("/following")
-    public ResponseEntity<Set<MemoryResponseDTO>> allFollowingMemories(
-            @AuthenticationPrincipal Jwt jwt
+    public ResponseEntity<Page<MemoryResponseDTO>> allFollowingMemories(
+            @AuthenticationPrincipal Jwt jwt,
+            @PageableDefault(size = PAGE_SIZE) Pageable pageable
     ) {
         UUID viewerID = UUID.fromString(
                 Objects.requireNonNull(jwt.getSubject())
         );
 
-        Set<MemoryResponseDTO> memories =
-                service.getAllFollowingMemories(viewerID);
+        Page<MemoryResponseDTO> memories =
+                service.getAllFollowingMemories(viewerID, fixedPage(pageable));
 
         return ResponseEntity.ok(memories);
     }
 
     @GetMapping("/me/favorites")
-    public ResponseEntity<Set<UserMemoryResponse>> allUserFavoriteMemories(
-            @AuthenticationPrincipal Jwt jwt
+    public ResponseEntity<Page<UserMemoryResponse>> allUserFavoriteMemories(
+            @AuthenticationPrincipal Jwt jwt,
+            @PageableDefault(size = PAGE_SIZE) Pageable pageable
     ) {
         UUID viewerID = UUID.fromString(
                 Objects.requireNonNull(jwt.getSubject())
         );
 
-        Set<UserMemoryResponse> memories =
-                service.getAllUserFavoriteMemories(viewerID);
+        Page<UserMemoryResponse> memories =
+                service.getAllUserFavoriteMemories(viewerID, fixedPage(pageable));
 
         return ResponseEntity.ok(memories);
     }
 
     @GetMapping("/me/pinned")
-    public ResponseEntity<Set<UserMemoryResponse>> allUserPinnedMemories(
-            @AuthenticationPrincipal Jwt jwt
+    public ResponseEntity<Page<UserMemoryResponse>> allUserPinnedMemories(
+            @AuthenticationPrincipal Jwt jwt,
+            @PageableDefault(size = PAGE_SIZE) Pageable pageable
     ) {
         UUID viewerID = UUID.fromString(
                 Objects.requireNonNull(jwt.getSubject())
         );
 
-        Set<UserMemoryResponse> memories =
-                service.getAllUserPinnedMemories(viewerID);
+        Page<UserMemoryResponse> memories =
+                service.getAllUserPinnedMemories(viewerID, fixedPage(pageable));
 
         return ResponseEntity.ok(memories);
     }
@@ -171,8 +185,7 @@ public class MemoryController {
     public ResponseEntity<Void> deleteMemory(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID memoryID
-    ){
-
+    ) {
         UUID userID = UUID.fromString(
                 Objects.requireNonNull(jwt.getSubject())
         );
@@ -186,7 +199,7 @@ public class MemoryController {
     public ResponseEntity<MemoryResponseDTO> likeMemory(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID memoryID
-    ){
+    ) {
         UUID userID = UUID.fromString(
                 Objects.requireNonNull(jwt.getSubject())
         );
@@ -200,7 +213,7 @@ public class MemoryController {
     public ResponseEntity<MemoryResponseDTO> unlikeMemory(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID memoryID
-    ){
+    ) {
         UUID userID = UUID.fromString(
                 Objects.requireNonNull(jwt.getSubject())
         );
@@ -214,7 +227,7 @@ public class MemoryController {
     public ResponseEntity<MemoryResponseDTO> autumnHypeMemory(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID memoryID
-    ){
+    ) {
         UUID userID = UUID.fromString(
                 Objects.requireNonNull(jwt.getSubject())
         );
@@ -228,7 +241,7 @@ public class MemoryController {
     public ResponseEntity<MemoryResponseDTO> undoAutumnHypeMemory(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID memoryID
-    ){
+    ) {
         UUID userID = UUID.fromString(
                 Objects.requireNonNull(jwt.getSubject())
         );
@@ -242,7 +255,7 @@ public class MemoryController {
     public ResponseEntity<UserMemoryResponse> favoriteMemory(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID memoryID
-    ){
+    ) {
         UUID userID = UUID.fromString(
                 Objects.requireNonNull(jwt.getSubject())
         );
@@ -256,7 +269,7 @@ public class MemoryController {
     public ResponseEntity<UserMemoryResponse> unfavoriteMemory(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID memoryID
-    ){
+    ) {
         UUID userID = UUID.fromString(
                 Objects.requireNonNull(jwt.getSubject())
         );
@@ -270,7 +283,7 @@ public class MemoryController {
     public ResponseEntity<UserMemoryResponse> pinMemory(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID memoryID
-    ){
+    ) {
         UUID userID = UUID.fromString(
                 Objects.requireNonNull(jwt.getSubject())
         );
@@ -284,7 +297,7 @@ public class MemoryController {
     public ResponseEntity<UserMemoryResponse> unPinMemory(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID memoryID
-    ){
+    ) {
         UUID userID = UUID.fromString(
                 Objects.requireNonNull(jwt.getSubject())
         );
