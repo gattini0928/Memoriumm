@@ -1,14 +1,14 @@
 package com.memoriumm.repositories;
 
 import com.memoriumm.entities.User;
-import org.springframework.data.domain.Limit;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.Lock;
 
-import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -32,10 +32,10 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     )
     ORDER BY u.username ASC
     """)
-    List<User> findUserByNameOrUsername(
+    Page<User> findUserByNameOrUsername(
             @Param("userID") UUID userID,
             @Param("query") String query,
-            Limit limit
+            Pageable pageable
     );
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
@@ -43,4 +43,10 @@ public interface UserRepository extends JpaRepository<User, UUID> {
         WHERE u.uuid = :userID
         """)
     Optional<User> findUserForUpdate(@Param("userID") UUID userID);
+    @Query("""
+    SELECT f.uuid FROM User u
+    JOIN u.following f
+    WHERE u.uuid = :userID
+    """)
+    Set<UUID> findFollowingIds(@Param("userID") UUID userID);
 }

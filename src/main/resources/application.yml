@@ -41,6 +41,11 @@ spring:
           connectiontimeout: 5000
           timeout: 5000
           writetimeout: 5000
+  data:
+    web:
+      pageable:
+        serialization-mode: via-dto
+        max-page-size: 50
 app:
   mail:
     from: ${MAIL_FROM}

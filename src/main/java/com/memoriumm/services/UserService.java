@@ -14,6 +14,8 @@ import com.memoriumm.validators.EmailValidator;
 import com.memoriumm.validators.NameValidator;
 import com.memoriumm.validators.PasswordValidator;
 import com.memoriumm.validators.UsernameValidator;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.beans.factory.annotation.Value;
@@ -157,28 +159,23 @@ public class UserService {
     }
 
     @Transactional(readOnly = true)
-    public List<UserResponseDTO> searchUsers(UUID id, String query) {
-
+    public Page<UserResponseDTO> searchUsers(
+            UUID id,
+            String query,
+            Pageable pageable
+    ) {
         repository.findById(id)
                 .orElseThrow(UserNotFoundException::new);
 
         if (query == null || query.trim().length() < 2) {
-            return List.of();
+            return Page.empty(pageable);
         }
 
-        List<User> users = repository.findUserByNameOrUsername(
+        return repository.findUserByNameOrUsername(
                 id,
                 query.trim(),
-                Limit.of(20)
-        );
-
-        List<UserResponseDTO> usersDTO = new ArrayList<>();
-
-        for (User user : users) {
-            usersDTO.add(mapper.toDTO(user));
-        }
-
-        return usersDTO;
+                pageable
+        ).map(mapper::toDTO);
     }
 
     @Transactional
@@ -251,23 +248,19 @@ public class UserService {
     }
 
     @Transactional(readOnly = true)
-    public List<FollowRequestDTO> getAllFollowRequests(UUID userId) {
-
+    public Page<FollowRequestDTO> getAllFollowRequests(
+            UUID userId,
+            Pageable pageable
+    ) {
         RequireOwner.requireOwner(userId);
 
-        List<FollowRequestDTO> requests = new ArrayList<>();
-
-        for (FollowRequest request :
-                followRequestRepository.findAllByRecipient_Uuid(userId)) {
-
-            requests.add(new FollowRequestDTO(
-                    request.getUuid(),
-                    mapper.toDTO(request.getRequester()),
-                    request.getCreatedAt()
-            ));
-        }
-
-        return requests;
+        return followRequestRepository
+                .findAllByRecipient_UuidOrderByCreatedAtDescUuidDesc(userId, pageable)
+                .map(request -> new FollowRequestDTO(
+                        request.getUuid(),
+                        mapper.toDTO(request.getRequester()),
+                        request.getCreatedAt()
+                ));
     }
 
     @Transactional(readOnly = true)
@@ -275,23 +268,14 @@ public class UserService {
 
         RequireOwner.requireOwner(userID);
 
-        User user = repository.findById(userID)
-                .orElseThrow(UserNotFoundException::new);
-
-        Set<UUID> following = new HashSet<>();
-        Set<UUID> requested = new HashSet<>();
-
-        for (User followed : user.getFollowing()) {
-            following.add(followed.getUuid());
+        if (!repository.existsById(userID)) {
+            throw new UserNotFoundException();
         }
 
-        for (FollowRequest request :
-                followRequestRepository.findAllByRequester_Uuid(userID)) {
-
-            requested.add(request.getRecipient().getUuid());
-        }
-
-        return new FollowStatusDTO(following, requested);
+        return new FollowStatusDTO(
+                repository.findFollowingIds(userID),
+                followRequestRepository.findRequestedIds(userID)
+        );
     }
 
     @Transactional
