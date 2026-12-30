@@ -15,6 +15,7 @@ import com.memoriumm.validators.NameValidator;
 import com.memoriumm.validators.PasswordValidator;
 import com.memoriumm.validators.UsernameValidator;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -34,6 +35,16 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import com.memoriumm.entities.Memory;
 import com.memoriumm.repositories.MemoryRepository;
+
+import tools.jackson.core.type.TypeReference;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 
@@ -55,13 +66,18 @@ public class UserService {
     private static final Logger logger =
             LoggerFactory.getLogger(UserService.class);
     private final MemoryRepository memoryRepository;
+    private final QueryCacheService queryCacheService;
+
+    @Value("${app.query-cache.ttl.user-search}")
+    private Duration userSearchCacheTtl;
 
     public UserService(UserRepository repository, PasswordEncoder passwordEncoder,
                        UserMapper mapper, S3Service s3Service, JwtEncoder jwtEncoder,
                        FollowRequestRepository followRequestRepository,
                        EmailService emailService,
                        EmailTokenService emailTokenService,
-                       MemoryRepository memoryRepository) {
+                       MemoryRepository memoryRepository,
+                       QueryCacheService queryCacheService) {
         this.repository = repository;
         this.passwordEncoder = passwordEncoder;
         this.mapper = mapper;
@@ -71,6 +87,7 @@ public class UserService {
         this.emailService = emailService;
         this.emailTokenService = emailTokenService;
         this.memoryRepository = memoryRepository;
+        this.queryCacheService = queryCacheService;
 
     }
 
@@ -158,6 +175,11 @@ public class UserService {
         return mapper.toDTO(user);
     }
 
+    private record CachedUserSearch(
+            List<UUID> userIds,
+            long totalElements
+    ) {}
+
     @Transactional(readOnly = true)
     public Page<UserResponseDTO> searchUsers(
             UUID id,
@@ -171,11 +193,61 @@ public class UserService {
             return Page.empty(pageable);
         }
 
-        return repository.findUserByNameOrUsername(
-                id,
-                query.trim(),
-                pageable
-        ).map(mapper::toDTO);
+        String normalizedQuery = query.trim().toLowerCase(Locale.ROOT);
+
+        String cacheKey = "user-search:"
+                + id + ":"
+                + pageable.getPageNumber() + ":"
+                + pageable.getPageSize() + ":"
+                + pageable.getSort() + ":"
+                + normalizedQuery;
+
+        CachedUserSearch cached = queryCacheService.getOrLoad(
+                cacheKey,
+                new TypeReference<CachedUserSearch>() {},
+                userSearchCacheTtl,
+                () -> {
+                    Page<User> result = repository.findUserByNameOrUsername(
+                            id,
+                            normalizedQuery,
+                            pageable
+                    );
+
+                    return new CachedUserSearch(
+                            result.getContent().stream()
+                                    .map(User::getUuid)
+                                    .toList(),
+                            result.getTotalElements()
+                    );
+                }
+        );
+
+        if (cached.userIds().isEmpty()) {
+            return new PageImpl<>(
+                    List.of(),
+                    pageable,
+                    cached.totalElements()
+            );
+        }
+
+        Map<UUID, User> users = repository.findAllById(
+                cached.userIds()
+        ).stream().collect(Collectors.toMap(
+                User::getUuid,
+                Function.identity()
+        ));
+
+        List<UserResponseDTO> content = cached.userIds().stream()
+                .map(users::get)
+                .filter(Objects::nonNull)
+                .map(mapper::toDTO)
+                .toList();
+
+        return new PageImpl<>(
+                content,
+                pageable,
+                cached.totalElements()
+        );
     }
 
     @Transactional

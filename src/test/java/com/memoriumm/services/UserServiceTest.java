@@ -37,12 +37,16 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -56,6 +60,7 @@ class UserServiceTest {
 
     private static final PageRequest FIRST_PAGE = PageRequest.of(0, 20);
     private static final PageRequest SECOND_PAGE = PageRequest.of(1, 20);
+    private static final Duration USER_SEARCH_CACHE_TTL = Duration.ofMinutes(5);
 
     @Mock
     private UserRepository repository;
@@ -83,6 +88,9 @@ class UserServiceTest {
 
     @Mock
     private EmailTokenService emailTokenService;
+
+    @Mock
+    private QueryCacheService queryCacheService;
 
     @InjectMocks
     private UserService service;
@@ -1886,8 +1894,26 @@ class UserServiceTest {
         verifyNoInteractions(repository, followRequestRepository);
     }
 
+    private void mockSearchCache() {
+        ReflectionTestUtils.setField(
+                service, "userSearchCacheTtl", USER_SEARCH_CACHE_TTL
+        );
+
+        Map<String, Object> cachedValues = new HashMap<>();
+
+        when(queryCacheService.getOrLoad(
+                anyString(), any(), eq(USER_SEARCH_CACHE_TTL), any()
+        )).thenAnswer(invocation -> {
+            String key = invocation.getArgument(0);
+            Supplier<?> loader = invocation.getArgument(3);
+            return cachedValues.computeIfAbsent(key, ignored -> loader.get());
+        });
+    }
+
     @Test
     void shouldSearchUsersAndPreserveResultsOrder() {
+
+        mockSearchCache();
 
         UUID userID = UUID.randomUUID();
 
@@ -1911,6 +1937,9 @@ class UserServiceTest {
         when(repository.findUserByNameOrUsername(userID, "gabriel", FIRST_PAGE))
                 .thenReturn(new PageImpl<>(List.of(firstUser, secondUser), FIRST_PAGE, 2));
 
+        when(repository.findAllById(List.of(firstUser.getUuid(), secondUser.getUuid())))
+                .thenReturn(List.of(secondUser, firstUser));
+
         when(mapper.toDTO(firstUser)).thenReturn(firstDTO);
         when(mapper.toDTO(secondUser)).thenReturn(secondDTO);
 
@@ -1926,12 +1955,15 @@ class UserServiceTest {
 
         verify(repository).findById(userID);
         verify(repository).findUserByNameOrUsername(userID, "gabriel", FIRST_PAGE);
+        verify(repository).findAllById(List.of(firstUser.getUuid(), secondUser.getUuid()));
         verify(mapper).toDTO(firstUser);
         verify(mapper).toDTO(secondUser);
     }
 
     @Test
     void shouldTrimSearchQueryAndAcceptTwoCharacters() {
+
+        mockSearchCache();
 
         UUID userID = UUID.randomUUID();
 
@@ -1951,6 +1983,9 @@ class UserServiceTest {
         when(repository.findUserByNameOrUsername(userID, "ga", FIRST_PAGE))
                 .thenReturn(new PageImpl<>(List.of(target), FIRST_PAGE, 1));
 
+        when(repository.findAllById(List.of(target.getUuid())))
+                .thenReturn(List.of(target));
+
         when(mapper.toDTO(target)).thenReturn(expectedDTO);
 
         Page<UserResponseDTO> result =
@@ -1960,6 +1995,7 @@ class UserServiceTest {
         assertThat(result.getPageable()).isEqualTo(FIRST_PAGE);
 
         verify(repository).findUserByNameOrUsername(userID, "ga", FIRST_PAGE);
+        verify(repository).findAllById(List.of(target.getUuid()));
         verify(mapper).toDTO(target);
     }
 
@@ -1988,11 +2024,13 @@ class UserServiceTest {
 
         verify(repository).findById(userID);
         verifyNoMoreInteractions(repository);
-        verifyNoInteractions(mapper);
+        verifyNoInteractions(mapper, queryCacheService);
     }
 
     @Test
     void shouldReturnEmptyPageWhenNoUsersMatchQuery() {
+
+        mockSearchCache();
 
         UUID userID = UUID.randomUUID();
 
@@ -2022,6 +2060,8 @@ class UserServiceTest {
     @Test
     void shouldReturnSecondPageOfSearchResults() {
 
+        mockSearchCache();
+
         UUID userID = UUID.randomUUID();
 
         authenticateForFollowStatus(userID);
@@ -2040,6 +2080,9 @@ class UserServiceTest {
         when(repository.findUserByNameOrUsername(userID, "gabriel", SECOND_PAGE))
                 .thenReturn(new PageImpl<>(List.of(target), SECOND_PAGE, 21));
 
+        when(repository.findAllById(List.of(target.getUuid())))
+                .thenReturn(List.of(target));
+
         when(mapper.toDTO(target)).thenReturn(dto);
 
         Page<UserResponseDTO> result =
@@ -2057,6 +2100,7 @@ class UserServiceTest {
         assertThat(result.isLast()).isTrue();
 
         verify(repository).findUserByNameOrUsername(userID, "gabriel", SECOND_PAGE);
+        verify(repository).findAllById(List.of(target.getUuid()));
         verify(mapper).toDTO(target);
     }
 
@@ -2076,7 +2120,181 @@ class UserServiceTest {
 
         verify(repository).findById(userID);
         verifyNoMoreInteractions(repository);
+        verifyNoInteractions(mapper, queryCacheService);
+    }
+
+    @Test
+    void shouldReuseCachedSearchIdsAndReturnCurrentUserData() {
+
+        mockSearchCache();
+
+        UUID userID = UUID.randomUUID();
+        UUID targetID = UUID.randomUUID();
+
+        authenticateForFollowStatus(userID);
+
+        User requester = new User();
+        requester.setUuid(userID);
+
+        User original = new User();
+        original.setUuid(targetID);
+        original.setName("Gabriel");
+
+        User updated = new User();
+        updated.setUuid(targetID);
+        updated.setName("Gabriel Silva");
+
+        UserResponseDTO originalDTO = mock(UserResponseDTO.class);
+        UserResponseDTO updatedDTO = mock(UserResponseDTO.class);
+
+        when(repository.findById(userID))
+                .thenReturn(Optional.of(requester));
+
+        when(repository.findUserByNameOrUsername(
+                userID, "gabriel", FIRST_PAGE
+        )).thenReturn(new PageImpl<>(List.of(original), FIRST_PAGE, 1));
+
+        when(repository.findAllById(List.of(targetID)))
+                .thenReturn(List.of(original), List.of(updated));
+
+        when(mapper.toDTO(same(original))).thenReturn(originalDTO);
+        when(mapper.toDTO(same(updated))).thenReturn(updatedDTO);
+
+        Page<UserResponseDTO> first =
+                service.searchUsers(userID, "gabriel", FIRST_PAGE);
+
+        Page<UserResponseDTO> second =
+                service.searchUsers(userID, "  GABRIEL  ", FIRST_PAGE);
+
+        assertThat(first.getContent()).containsExactly(originalDTO);
+        assertThat(second.getContent()).containsExactly(updatedDTO);
+        assertThat(second.getPageable()).isEqualTo(FIRST_PAGE);
+        assertThat(second.getTotalElements()).isEqualTo(1);
+
+        verify(repository, times(2)).findById(userID);
+        verify(repository).findUserByNameOrUsername(
+                userID, "gabriel", FIRST_PAGE
+        );
+        verify(repository, times(1)).findUserByNameOrUsername(
+                any(UUID.class), anyString(), any()
+        );
+        verify(repository, times(2)).findAllById(List.of(targetID));
+
+        verify(queryCacheService, times(2)).getOrLoad(
+                anyString(), any(), eq(USER_SEARCH_CACHE_TTL), any()
+        );
+    }
+
+    @Test
+    void shouldSeparateSearchCacheByRequesterQueryAndPage() {
+
+        mockSearchCache();
+
+        UUID firstUserID = UUID.randomUUID();
+        UUID secondUserID = UUID.randomUUID();
+
+        User firstRequester = new User();
+        firstRequester.setUuid(firstUserID);
+
+        User secondRequester = new User();
+        secondRequester.setUuid(secondUserID);
+
+        when(repository.findById(firstUserID))
+                .thenReturn(Optional.of(firstRequester));
+        when(repository.findById(secondUserID))
+                .thenReturn(Optional.of(secondRequester));
+
+        when(repository.findUserByNameOrUsername(
+                firstUserID, "gabriel", FIRST_PAGE
+        )).thenReturn(Page.empty(FIRST_PAGE));
+
+        when(repository.findUserByNameOrUsername(
+                firstUserID, "gabriel", SECOND_PAGE
+        )).thenReturn(Page.empty(SECOND_PAGE));
+
+        when(repository.findUserByNameOrUsername(
+                firstUserID, "maria", FIRST_PAGE
+        )).thenReturn(Page.empty(FIRST_PAGE));
+
+        when(repository.findUserByNameOrUsername(
+                secondUserID, "gabriel", FIRST_PAGE
+        )).thenReturn(Page.empty(FIRST_PAGE));
+
+        authenticateForFollowStatus(firstUserID);
+
+        service.searchUsers(firstUserID, "gabriel", FIRST_PAGE);
+        service.searchUsers(firstUserID, "gabriel", SECOND_PAGE);
+        service.searchUsers(firstUserID, "maria", FIRST_PAGE);
+
+        authenticateForFollowStatus(secondUserID);
+
+        service.searchUsers(secondUserID, "gabriel", FIRST_PAGE);
+        service.searchUsers(secondUserID, "  GABRIEL  ", FIRST_PAGE);
+
+        verify(repository).findUserByNameOrUsername(
+                firstUserID, "gabriel", FIRST_PAGE
+        );
+        verify(repository).findUserByNameOrUsername(
+                firstUserID, "gabriel", SECOND_PAGE
+        );
+        verify(repository).findUserByNameOrUsername(
+                firstUserID, "maria", FIRST_PAGE
+        );
+        verify(repository).findUserByNameOrUsername(
+                secondUserID, "gabriel", FIRST_PAGE
+        );
+
+        verify(repository, times(4)).findUserByNameOrUsername(
+                any(UUID.class), anyString(), any()
+        );
         verifyNoInteractions(mapper);
+    }
+
+    @Test
+    void shouldNotReturnDeletedUserFromCachedSearchIds() {
+
+        mockSearchCache();
+
+        UUID userID = UUID.randomUUID();
+        UUID targetID = UUID.randomUUID();
+
+        authenticateForFollowStatus(userID);
+
+        User requester = new User();
+        requester.setUuid(userID);
+
+        User target = new User();
+        target.setUuid(targetID);
+
+        UserResponseDTO dto = mock(UserResponseDTO.class);
+
+        when(repository.findById(userID))
+                .thenReturn(Optional.of(requester));
+
+        when(repository.findUserByNameOrUsername(
+                userID, "gabriel", FIRST_PAGE
+        )).thenReturn(new PageImpl<>(List.of(target), FIRST_PAGE, 1));
+
+        when(repository.findAllById(List.of(targetID)))
+                .thenReturn(List.of(target), List.of());
+
+        when(mapper.toDTO(target)).thenReturn(dto);
+
+        Page<UserResponseDTO> first =
+                service.searchUsers(userID, "gabriel", FIRST_PAGE);
+
+        Page<UserResponseDTO> second =
+                service.searchUsers(userID, "gabriel", FIRST_PAGE);
+
+        assertThat(first.getContent()).containsExactly(dto);
+        assertThat(second.getContent()).isEmpty();
+
+        verify(repository).findUserByNameOrUsername(
+                userID, "gabriel", FIRST_PAGE
+        );
+        verify(repository, times(2)).findAllById(List.of(targetID));
+        verify(mapper).toDTO(target);
+        verifyNoMoreInteractions(mapper);
     }
 
     private User createEmailFlowUser(boolean verified) {

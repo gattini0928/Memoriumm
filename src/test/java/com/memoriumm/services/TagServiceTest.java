@@ -30,11 +30,17 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.Duration;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -51,6 +57,9 @@ class TagServiceTest {
     @Mock
     private TagMapper mapper;
 
+    @Mock
+    private QueryCacheService queryCacheService;
+
     @InjectMocks
     private TagService service;
 
@@ -58,6 +67,10 @@ class TagServiceTest {
     private User user;
 
     private static final PageRequest FIRST_PAGE = PageRequest.of(0, 20);
+    private static final Duration DEFAULT_TAGS_CACHE_TTL = Duration.ofHours(24);
+    private static final Duration COMMUNITY_TAGS_CACHE_TTL = Duration.ofMinutes(5);
+    private static final String COMMUNITY_CACHE = "community-tags";
+    private static final String COMMUNITY_VERSION_KEY = COMMUNITY_CACHE + ":version";
 
     private static final int TAG_ID = 1;
     private static final String NAME = "Outono";
@@ -121,6 +134,44 @@ class TagServiceTest {
         );
     }
 
+    private void mockTagCache(Duration ttl) {
+        Map<String, Object> cachedValues = new HashMap<>();
+
+        when(queryCacheService.getOrLoad(
+                anyString(), any(), eq(ttl), any()
+        )).thenAnswer(invocation -> {
+            String key = invocation.getArgument(0);
+            Supplier<?> loader = invocation.getArgument(3);
+            return cachedValues.computeIfAbsent(key, ignored -> loader.get());
+        });
+    }
+
+    private void mockDefaultTagsCache() {
+        ReflectionTestUtils.setField(
+                service, "defaultTagsCacheTtl", DEFAULT_TAGS_CACHE_TTL
+        );
+
+        mockTagCache(DEFAULT_TAGS_CACHE_TTL);
+    }
+
+    private void mockCommunityTagsCache(String... versions) {
+        ReflectionTestUtils.setField(
+                service, "communityTagsCacheTtl", COMMUNITY_TAGS_CACHE_TTL
+        );
+
+        mockTagCache(COMMUNITY_TAGS_CACHE_TTL);
+
+        if (versions.length == 0) {
+            when(queryCacheService.getVersion(
+                    COMMUNITY_CACHE, COMMUNITY_TAGS_CACHE_TTL
+            )).thenReturn("version-1");
+        } else {
+            when(queryCacheService.getVersion(
+                    COMMUNITY_CACHE, COMMUNITY_TAGS_CACHE_TTL
+            )).thenReturn(versions[0], Arrays.copyOfRange(versions, 1, versions.length));
+        }
+    }
+
     @ParameterizedTest
     @EnumSource(
             value = TagType.class,
@@ -163,6 +214,12 @@ class TagServiceTest {
                 .existsByCreatedBy_UuidAndName(userID, NAME);
 
         verify(mapper).toDTO(savedTag);
+
+        if (visibility == TagType.COMMUNITY) {
+            verify(queryCacheService).invalidateAfterCommit(COMMUNITY_VERSION_KEY);
+        } else {
+            verifyNoInteractions(queryCacheService);
+        }
     }
 
     @Test
@@ -194,6 +251,8 @@ class TagServiceTest {
         verify(repository).save(captor.capture());
 
         assertThat(captor.getValue().getIcon()).isNull();
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -228,6 +287,8 @@ class TagServiceTest {
 
         assertThat(captor.getValue().getName()).hasSize(50);
         assertThat(captor.getValue().getIcon()).hasSize(50);
+
+        verify(queryCacheService).invalidateAfterCommit(COMMUNITY_VERSION_KEY);
     }
 
     @ParameterizedTest
@@ -243,6 +304,8 @@ class TagServiceTest {
                 .hasMessage("Nome da tag inválido");
 
         verifyNoInteractions(repository, mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -258,6 +321,8 @@ class TagServiceTest {
                 .hasMessage("Nome da tag inválido");
 
         verifyNoInteractions(repository, mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -273,6 +338,8 @@ class TagServiceTest {
                 .hasMessage("Ícone inválido");
 
         verifyNoInteractions(repository, mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -286,6 +353,8 @@ class TagServiceTest {
                 .hasMessage("Visibilidade inválida");
 
         verifyNoInteractions(repository, mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -299,6 +368,8 @@ class TagServiceTest {
                 .hasMessage("Visibilidade inválida");
 
         verifyNoInteractions(repository, mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -316,6 +387,8 @@ class TagServiceTest {
 
         verify(repository, never()).save(any(Tag.class));
         verifyNoInteractions(mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -331,6 +404,8 @@ class TagServiceTest {
                 .isInstanceOf(UserNotFoundException.class);
 
         verifyNoInteractions(repository, mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -342,6 +417,8 @@ class TagServiceTest {
                 .hasMessage("Acesso negado");
 
         verifyNoInteractions(repository, userRepository, mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -355,6 +432,8 @@ class TagServiceTest {
                 .hasMessage("Acesso negado");
 
         verifyNoInteractions(repository, userRepository, mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     private Tag prepareExistingTag() {
@@ -401,6 +480,8 @@ class TagServiceTest {
 
         verify(repository).save(tag);
         verify(mapper).toDTO(tag);
+
+        verify(queryCacheService).invalidateAfterCommit(COMMUNITY_VERSION_KEY);
     }
 
     @Test
@@ -428,6 +509,8 @@ class TagServiceTest {
         assertThat(tag.getVisibility()).isEqualTo(TagType.PRIVATE);
 
         verify(repository).save(tag);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -456,6 +539,8 @@ class TagServiceTest {
                 .existsByCreatedBy_UuidAndName(any(), anyString());
 
         verify(repository).save(tag);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @ParameterizedTest
@@ -491,6 +576,8 @@ class TagServiceTest {
         assertThat(tag.getVisibility()).isEqualTo(visibility);
 
         verify(repository).save(tag);
+
+        verify(queryCacheService).invalidateAfterCommit(COMMUNITY_VERSION_KEY);
     }
 
     @Test
@@ -520,6 +607,8 @@ class TagServiceTest {
                 .existsByCreatedBy_UuidAndName(any(), anyString());
 
         verify(repository).save(tag);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -544,6 +633,8 @@ class TagServiceTest {
                 .existsByCreatedBy_UuidAndName(any(), anyString());
 
         verify(repository).save(tag);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -572,6 +663,8 @@ class TagServiceTest {
         assertThat(tag.getIcon()).isEqualTo(icon);
 
         verify(repository).save(tag);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @ParameterizedTest
@@ -593,6 +686,8 @@ class TagServiceTest {
 
         verify(repository, never()).save(any(Tag.class));
         verifyNoInteractions(mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -613,6 +708,8 @@ class TagServiceTest {
 
         verify(repository, never()).save(any(Tag.class));
         verifyNoInteractions(mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -636,6 +733,8 @@ class TagServiceTest {
 
         verify(repository, never()).save(any(Tag.class));
         verifyNoInteractions(mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -656,6 +755,8 @@ class TagServiceTest {
 
         verify(repository, never()).save(any(Tag.class));
         verifyNoInteractions(mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -676,6 +777,8 @@ class TagServiceTest {
 
         verify(repository, never()).save(any(Tag.class));
         verifyNoInteractions(mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -703,6 +806,8 @@ class TagServiceTest {
 
         verify(repository, never()).save(any(Tag.class));
         verifyNoInteractions(mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -733,6 +838,8 @@ class TagServiceTest {
 
         verify(repository, never()).save(any(Tag.class));
         verifyNoInteractions(mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -753,6 +860,8 @@ class TagServiceTest {
 
         verify(repository, never()).save(any(Tag.class));
         verifyNoInteractions(mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -768,6 +877,8 @@ class TagServiceTest {
                 .hasMessage("Acesso negado");
 
         verifyNoInteractions(repository, userRepository, mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -785,6 +896,8 @@ class TagServiceTest {
                 .hasMessage("Acesso negado");
 
         verifyNoInteractions(repository, userRepository, mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -823,6 +936,8 @@ class TagServiceTest {
         verify(mapper).toDTO(firstTag);
         verify(mapper).toDTO(secondTag);
         verifyNoInteractions(userRepository);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -842,6 +957,8 @@ class TagServiceTest {
 
         verify(repository).findAllByCreatedBy_UuidOrderByIdAsc(userID, FIRST_PAGE);
         verifyNoInteractions(mapper, userRepository);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -851,6 +968,8 @@ class TagServiceTest {
                 .hasMessage("Acesso negado");
 
         verifyNoInteractions(repository, userRepository, mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -862,10 +981,13 @@ class TagServiceTest {
                 .hasMessage("Acesso negado");
 
         verifyNoInteractions(repository, userRepository, mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
     void shouldReturnAllCommunityTags() {
+        mockCommunityTagsCache();
         authenticateUser(userID);
 
         User anotherUser = new User();
@@ -886,6 +1008,9 @@ class TagServiceTest {
         when(repository.findAllByVisibilityOrderByIdAsc(TagType.COMMUNITY, FIRST_PAGE))
                 .thenReturn(new PageImpl<>(List.of(firstTag, secondTag), FIRST_PAGE, 2));
 
+        when(repository.findAllById(List.of(firstTag.getId(), secondTag.getId())))
+                .thenReturn(List.of(secondTag, firstTag));
+
         when(mapper.toDTO(firstTag)).thenReturn(firstDTO);
         when(mapper.toDTO(secondTag)).thenReturn(secondDTO);
 
@@ -902,6 +1027,7 @@ class TagServiceTest {
         assertThat(result.isLast()).isTrue();
 
         verify(repository).findAllByVisibilityOrderByIdAsc(TagType.COMMUNITY, FIRST_PAGE);
+        verify(repository).findAllById(List.of(firstTag.getId(), secondTag.getId()));
         verify(mapper).toDTO(firstTag);
         verify(mapper).toDTO(secondTag);
         verifyNoInteractions(userRepository);
@@ -909,6 +1035,7 @@ class TagServiceTest {
 
     @Test
     void shouldReturnEmptyPageWhenNoCommunityTagsExist() {
+        mockCommunityTagsCache();
         authenticateUser(userID);
 
         when(repository.findAllByVisibilityOrderByIdAsc(TagType.COMMUNITY, FIRST_PAGE))
@@ -934,6 +1061,8 @@ class TagServiceTest {
                 .hasMessage("Acesso negado");
 
         verifyNoInteractions(repository, userRepository, mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -945,6 +1074,8 @@ class TagServiceTest {
                 .hasMessage("Acesso negado");
 
         verifyNoInteractions(repository, userRepository, mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -978,6 +1109,8 @@ class TagServiceTest {
         verify(repository).findAllByCreatedBy_UuidOrderByIdAsc(userID, pageable);
         verify(mapper).toDTO(tag);
         verifyNoInteractions(userRepository);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -1001,10 +1134,13 @@ class TagServiceTest {
 
         verify(repository).findAllByCreatedBy_UuidOrderByIdAsc(userID, pageable);
         verifyNoInteractions(mapper, userRepository);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
     void shouldReturnRequestedPageOfCommunityTagsPreservingMetadata() {
+        mockCommunityTagsCache();
         authenticateUser(userID);
 
         PageRequest pageable = PageRequest.of(1, 20);
@@ -1017,6 +1153,9 @@ class TagServiceTest {
 
         when(repository.findAllByVisibilityOrderByIdAsc(TagType.COMMUNITY, pageable))
                 .thenReturn(new PageImpl<>(List.of(tag), pageable, 21));
+
+        when(repository.findAllById(List.of(tag.getId())))
+                .thenReturn(List.of(tag));
 
         when(mapper.toDTO(tag)).thenReturn(expected);
 
@@ -1032,12 +1171,14 @@ class TagServiceTest {
         assertThat(result.hasNext()).isFalse();
 
         verify(repository).findAllByVisibilityOrderByIdAsc(TagType.COMMUNITY, pageable);
+        verify(repository).findAllById(List.of(tag.getId()));
         verify(mapper).toDTO(tag);
         verifyNoInteractions(userRepository);
     }
 
     @Test
     void shouldReturnEmptyCommunityTagPageBeyondLastPage() {
+        mockCommunityTagsCache();
         authenticateUser(userID);
 
         PageRequest pageable = PageRequest.of(2, 20);
@@ -1061,6 +1202,7 @@ class TagServiceTest {
 
     @Test
     void shouldReturnAllDefaultTags() {
+        mockDefaultTagsCache();
         authenticateUser(userID);
 
         Tag firstTag = createTag(
@@ -1093,6 +1235,7 @@ class TagServiceTest {
 
     @Test
     void shouldReturnEmptySetWhenNoDefaultTagsExist() {
+        mockDefaultTagsCache();
         authenticateUser(userID);
 
         when(repository.findAllByVisibility(TagType.DEFAULT))
@@ -1114,6 +1257,8 @@ class TagServiceTest {
                 .hasMessage("Acesso negado");
 
         verifyNoInteractions(repository, userRepository, mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -1125,6 +1270,8 @@ class TagServiceTest {
                 .hasMessage("Acesso negado");
 
         verifyNoInteractions(repository, userRepository, mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @ParameterizedTest
@@ -1148,6 +1295,12 @@ class TagServiceTest {
         verify(repository).delete(tag);
 
         verifyNoInteractions(userRepository, mapper);
+
+        if (visibility == TagType.COMMUNITY) {
+            verify(queryCacheService).invalidateAfterCommit(COMMUNITY_VERSION_KEY);
+        } else {
+            verifyNoInteractions(queryCacheService);
+        }
     }
 
     @Test
@@ -1169,6 +1322,8 @@ class TagServiceTest {
 
         verify(repository, never()).delete(any(Tag.class));
         verifyNoInteractions(userRepository, mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @ParameterizedTest
@@ -1197,6 +1352,8 @@ class TagServiceTest {
 
         verify(repository, never()).delete(any(Tag.class));
         verifyNoInteractions(userRepository, mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -1213,6 +1370,8 @@ class TagServiceTest {
 
         verify(repository, never()).delete(any(Tag.class));
         verifyNoInteractions(userRepository, mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -1224,6 +1383,8 @@ class TagServiceTest {
                 .hasMessage("Acesso negado");
 
         verifyNoInteractions(repository, userRepository, mapper);
+
+        verifyNoInteractions(queryCacheService);
     }
 
     @Test
@@ -1237,5 +1398,270 @@ class TagServiceTest {
                 .hasMessage("Acesso negado");
 
         verifyNoInteractions(repository, userRepository, mapper);
+
+        verifyNoInteractions(queryCacheService);
+    }
+
+    @Test
+    void shouldReuseDefaultTagsCacheAcrossAuthenticatedUsers() {
+        mockDefaultTagsCache();
+        authenticateUser(userID);
+
+        Tag tag = createTag(
+                TAG_ID, "Natureza", ICON, TagType.DEFAULT, null
+        );
+        TagResponseDTO dto = createTagResponse(tag);
+
+        when(repository.findAllByVisibility(TagType.DEFAULT))
+                .thenReturn(Set.of(tag));
+        when(mapper.toDTO(tag)).thenReturn(dto);
+
+        Set<TagResponseDTO> first = service.getAllDefaultTags(userID);
+
+        UUID anotherUserID = UUID.randomUUID();
+        authenticateUser(anotherUserID);
+
+        Set<TagResponseDTO> second =
+                service.getAllDefaultTags(anotherUserID);
+
+        assertThat(first).containsExactly(dto);
+        assertThat(second).containsExactly(dto);
+
+        verify(repository).findAllByVisibility(TagType.DEFAULT);
+        verify(mapper).toDTO(tag);
+        verify(queryCacheService, times(2)).getOrLoad(
+                eq("default-tags"), any(), eq(DEFAULT_TAGS_CACHE_TTL), any()
+        );
+    }
+
+    @Test
+    void shouldUseCachedCommunityIdsAndReturnCurrentTagData() {
+        mockCommunityTagsCache();
+        authenticateUser(userID);
+
+        Tag tag = createTag(
+                TAG_ID, NAME, ICON, TagType.COMMUNITY, user
+        );
+
+        TagResponseDTO original = createTagResponse(tag);
+
+        when(repository.findAllByVisibilityOrderByIdAsc(
+                TagType.COMMUNITY, FIRST_PAGE
+        )).thenReturn(new PageImpl<>(List.of(tag), FIRST_PAGE, 1));
+
+        when(repository.findAllById(List.of(TAG_ID)))
+                .thenReturn(List.of(tag));
+
+        when(mapper.toDTO(tag))
+                .thenAnswer(invocation -> createTagResponse(tag));
+
+        Page<TagResponseDTO> first =
+                service.getAllCommunityTags(userID, FIRST_PAGE);
+
+        tag.setName("Inverno");
+
+        UUID anotherUserID = UUID.randomUUID();
+        authenticateUser(anotherUserID);
+
+        Page<TagResponseDTO> second =
+                service.getAllCommunityTags(anotherUserID, FIRST_PAGE);
+
+        assertThat(first.getContent()).containsExactly(original);
+        assertThat(second.getContent()).containsExactly(createTagResponse(tag));
+        assertThat(second.getContent().getFirst().name()).isEqualTo("Inverno");
+        assertThat(second.getTotalElements()).isEqualTo(1);
+
+        verify(repository).findAllByVisibilityOrderByIdAsc(
+                TagType.COMMUNITY, FIRST_PAGE
+        );
+        verify(repository, times(2)).findAllById(List.of(TAG_ID));
+        verify(mapper, times(2)).toDTO(tag);
+    }
+
+    @Test
+    void shouldNeverReturnTagThatBecamePrivateWhileItsIdIsCached() {
+        mockCommunityTagsCache();
+        authenticateUser(userID);
+
+        Tag tag = createTag(
+                TAG_ID, NAME, ICON, TagType.COMMUNITY, user
+        );
+        TagResponseDTO dto = createTagResponse(tag);
+
+        when(repository.findAllByVisibilityOrderByIdAsc(
+                TagType.COMMUNITY, FIRST_PAGE
+        )).thenReturn(new PageImpl<>(List.of(tag), FIRST_PAGE, 1));
+        when(repository.findAllById(List.of(TAG_ID)))
+                .thenReturn(List.of(tag));
+        when(mapper.toDTO(tag)).thenReturn(dto);
+
+        Page<TagResponseDTO> first =
+                service.getAllCommunityTags(userID, FIRST_PAGE);
+
+        tag.setVisibility(TagType.PRIVATE);
+
+        UUID anotherUserID = UUID.randomUUID();
+        authenticateUser(anotherUserID);
+
+        Page<TagResponseDTO> second =
+                service.getAllCommunityTags(anotherUserID, FIRST_PAGE);
+
+        assertThat(first.getContent()).containsExactly(dto);
+        assertThat(second.getContent()).isEmpty();
+
+        verify(repository).findAllByVisibilityOrderByIdAsc(
+                TagType.COMMUNITY, FIRST_PAGE
+        );
+        verify(repository, times(2)).findAllById(List.of(TAG_ID));
+        verify(mapper).toDTO(tag);
+        verifyNoMoreInteractions(mapper);
+    }
+
+    @Test
+    void shouldNotReturnDeletedCommunityTagFromCachedIds() {
+        mockCommunityTagsCache();
+        authenticateUser(userID);
+
+        Tag tag = createTag(
+                TAG_ID, NAME, ICON, TagType.COMMUNITY, user
+        );
+        TagResponseDTO dto = createTagResponse(tag);
+
+        when(repository.findAllByVisibilityOrderByIdAsc(
+                TagType.COMMUNITY, FIRST_PAGE
+        )).thenReturn(new PageImpl<>(List.of(tag), FIRST_PAGE, 1));
+
+        when(repository.findAllById(List.of(TAG_ID)))
+                .thenReturn(List.of(tag), List.of());
+
+        when(mapper.toDTO(tag)).thenReturn(dto);
+
+        Page<TagResponseDTO> first =
+                service.getAllCommunityTags(userID, FIRST_PAGE);
+
+        Page<TagResponseDTO> second =
+                service.getAllCommunityTags(userID, FIRST_PAGE);
+
+        assertThat(first.getContent()).containsExactly(dto);
+        assertThat(second.getContent()).isEmpty();
+
+        verify(repository).findAllByVisibilityOrderByIdAsc(
+                TagType.COMMUNITY, FIRST_PAGE
+        );
+        verify(repository, times(2)).findAllById(List.of(TAG_ID));
+        verify(mapper).toDTO(tag);
+        verifyNoMoreInteractions(mapper);
+    }
+
+    @Test
+    void shouldUseSeparateCommunityCacheEntriesForDifferentPages() {
+        mockCommunityTagsCache();
+        authenticateUser(userID);
+
+        PageRequest secondPage = PageRequest.of(1, 20);
+
+        when(repository.findAllByVisibilityOrderByIdAsc(
+                TagType.COMMUNITY, FIRST_PAGE
+        )).thenReturn(Page.empty(FIRST_PAGE));
+        when(repository.findAllByVisibilityOrderByIdAsc(
+                TagType.COMMUNITY, secondPage
+        )).thenReturn(Page.empty(secondPage));
+
+        Page<TagResponseDTO> first =
+                service.getAllCommunityTags(userID, FIRST_PAGE);
+
+        Page<TagResponseDTO> second =
+                service.getAllCommunityTags(userID, secondPage);
+
+        service.getAllCommunityTags(userID, FIRST_PAGE);
+
+        assertThat(first.getPageable()).isEqualTo(FIRST_PAGE);
+        assertThat(second.getPageable()).isEqualTo(secondPage);
+
+        verify(repository).findAllByVisibilityOrderByIdAsc(
+                TagType.COMMUNITY, FIRST_PAGE
+        );
+        verify(repository).findAllByVisibilityOrderByIdAsc(
+                TagType.COMMUNITY, secondPage
+        );
+        verifyNoInteractions(mapper);
+    }
+
+    @Test
+    void shouldReloadCommunityTagsWhenNamespaceVersionChanges() {
+        mockCommunityTagsCache("version-before", "version-after");
+        authenticateUser(userID);
+
+        Tag tag = createTag(
+                TAG_ID, NAME, ICON, TagType.COMMUNITY, user
+        );
+        TagResponseDTO dto = createTagResponse(tag);
+
+        when(repository.findAllByVisibilityOrderByIdAsc(
+                TagType.COMMUNITY, FIRST_PAGE
+        )).thenReturn(
+                Page.empty(FIRST_PAGE),
+                new PageImpl<>(List.of(tag), FIRST_PAGE, 1)
+        );
+
+        when(repository.findAllById(List.of(TAG_ID)))
+                .thenReturn(List.of(tag));
+        when(mapper.toDTO(tag)).thenReturn(dto);
+
+        Page<TagResponseDTO> first =
+                service.getAllCommunityTags(userID, FIRST_PAGE);
+
+        Page<TagResponseDTO> second =
+                service.getAllCommunityTags(userID, FIRST_PAGE);
+
+        assertThat(first.getContent()).isEmpty();
+        assertThat(second.getContent()).containsExactly(dto);
+        assertThat(second.getTotalElements()).isEqualTo(1);
+
+        verify(repository, times(2)).findAllByVisibilityOrderByIdAsc(
+                TagType.COMMUNITY, FIRST_PAGE
+        );
+        verify(repository).findAllById(List.of(TAG_ID));
+        verify(mapper).toDTO(tag);
+    }
+
+    @Test
+    void shouldInvalidateCommunityCacheWhenUpdatingCommunityTagName() {
+        Tag tag = prepareExistingTag();
+        tag.setVisibility(TagType.COMMUNITY);
+
+        UpdateTagDTO dto = new UpdateTagDTO("Inverno", null, null);
+
+        when(repository.save(tag)).thenReturn(tag);
+        when(mapper.toDTO(tag))
+                .thenAnswer(invocation -> createTagResponse(tag));
+
+        TagResponseDTO result = service.updateTag(userID, TAG_ID, dto);
+
+        assertThat(result.name()).isEqualTo("Inverno");
+        assertThat(result.visibility()).isEqualTo(TagType.COMMUNITY);
+
+        verify(repository).save(tag);
+        verify(queryCacheService).invalidateAfterCommit(COMMUNITY_VERSION_KEY);
+    }
+
+    @Test
+    void shouldInvalidateCommunityCacheWhenUpdatingCommunityTagIcon() {
+        Tag tag = prepareExistingTag();
+        tag.setVisibility(TagType.COMMUNITY);
+
+        UpdateTagDTO dto = new UpdateTagDTO(null, "snowflake", null);
+
+        when(repository.save(tag)).thenReturn(tag);
+        when(mapper.toDTO(tag))
+                .thenAnswer(invocation -> createTagResponse(tag));
+
+        TagResponseDTO result = service.updateTag(userID, TAG_ID, dto);
+
+        assertThat(result.icon()).isEqualTo("snowflake");
+        assertThat(result.visibility()).isEqualTo(TagType.COMMUNITY);
+
+        verify(repository).save(tag);
+        verify(queryCacheService).invalidateAfterCommit(COMMUNITY_VERSION_KEY);
     }
 }

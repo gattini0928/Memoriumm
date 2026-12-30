@@ -13,9 +13,13 @@ import com.memoriumm.repositories.TagRepository;
 import com.memoriumm.repositories.UserRepository;
 import com.memoriumm.repositories.MemoryRepository;
 import com.memoriumm.services.EmailService;
+import com.memoriumm.services.QueryCacheService;
 import com.memoriumm.services.S3Service;
 import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,14 +30,19 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.Arrays;
@@ -47,6 +56,7 @@ import static org.mockito.Mockito.*;
 @SpringBootTest(properties = "app.frontend-url=http://localhost:5173")
 @AutoConfigureMockMvc
 @Testcontainers
+@Execution(ExecutionMode.SAME_THREAD)
 @Transactional
 class TagIntegrationTest {
 
@@ -54,6 +64,36 @@ class TagIntegrationTest {
     @ServiceConnection
     static PostgreSQLContainer postgres =
             new PostgreSQLContainer("postgres:16");
+
+    private static final String REDIS_PASSWORD = "memoriumm-test-password";
+
+    @Container
+    static final GenericContainer<?> redis =
+            new GenericContainer<>(DockerImageName.parse("redis:7.4-alpine"))
+                    .withExposedPorts(6379)
+                    .withCommand(
+                            "redis-server",
+                            "--requirepass", REDIS_PASSWORD,
+                            "--save", "",
+                            "--appendonly", "no"
+                    )
+                    .waitingFor(Wait.forLogMessage(
+                            ".*Ready to accept connections.*\\n", 1
+                    ));
+
+    @DynamicPropertySource
+    static void configureRedis(DynamicPropertyRegistry registry) {
+        registry.add("spring.data.redis.host", redis::getHost);
+        registry.add("spring.data.redis.port", () -> redis.getMappedPort(6379));
+        registry.add("spring.data.redis.password", () -> REDIS_PASSWORD);
+        registry.add("spring.data.redis.database", () -> 0);
+        registry.add("spring.data.redis.ssl.enabled", () -> false);
+        registry.add("spring.data.redis.connect-timeout", () -> "2s");
+        registry.add("spring.data.redis.timeout", () -> "2s");
+        registry.add("spring.data.redis.url", () ->
+                "redis://:" + REDIS_PASSWORD + "@" + redis.getHost()
+                        + ":" + redis.getMappedPort(6379) + "/0");
+    }
 
     @Autowired
     private MockMvcTester mockMvc;
@@ -73,6 +113,9 @@ class TagIntegrationTest {
     @Autowired
     private EntityManager entityManager;
 
+    @Autowired
+    private QueryCacheService queryCacheService;
+
     @MockitoBean
     private S3Service s3Service;
 
@@ -82,6 +125,19 @@ class TagIntegrationTest {
     private static final String NAME = "Outono";
     private static final String ICON = "leaf";
     private static final String PASSWORD = "Password123#";
+
+    @BeforeEach
+    void clearRedisBeforeEachTest() throws Exception {
+        var result = redis.execInContainer(
+                "redis-cli", "--no-auth-warning",
+                "-a", REDIS_PASSWORD, "FLUSHDB"
+        );
+
+        assertThat(result.getExitCode())
+                .withFailMessage(result.getStderr())
+                .isZero();
+        assertThat(result.getStdout().trim()).isEqualTo("OK");
+    }
 
     private record AuthenticatedUser(
             UUID uuid,
@@ -966,6 +1022,8 @@ class TagIntegrationTest {
 
         expectedIds.sort(Integer::compareTo);
         flushAndClear();
+
+        queryCacheService.invalidate("community-tags:version");
 
         assertTagPage(user, "/tags/all", 0, pageSize, pageSize + 1,
                 expectedIds.subList(0, pageSize));

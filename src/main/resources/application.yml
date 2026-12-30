@@ -72,3 +72,8 @@ app:
       autumn-hype: ${FEED_RANKING_HYPE_WEIGHT:3}
       comment: ${FEED_RANKING_COMMENT_WEIGHT:2}
       following: ${FEED_RANKING_FOLLOWING_WEIGHT:5}
+  query-cache:
+    ttl:
+      user-search: ${CACHE_USER_SEARCH_TTL:1m}
+      default-tags: ${CACHE_DEFAULT_TAGS_TTL:24h}
+      community-tags: ${CACHE_COMMUNITY_TAGS_TTL:5m}
