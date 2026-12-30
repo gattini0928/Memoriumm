@@ -41,11 +41,15 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
+import com.memoriumm.config.RateLimitTestConfig;
+import org.springframework.context.annotation.Import;
+
 @WebMvcTest(CommentController.class)
 @Import({
         SecurityConfig.class,
         GlobalExceptionHandler.class,
-        CommentControllerTest.PageSerializationConfig.class
+        CommentControllerTest.PageSerializationConfig.class,
+        RateLimitTestConfig.class
 })
 class CommentControllerTest {
 

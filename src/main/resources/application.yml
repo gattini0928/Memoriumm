@@ -54,7 +54,13 @@ spring:
       pageable:
         serialization-mode: via-dto
         max-page-size: 50
+
+server:
+  forward-headers-strategy: none
+
 app:
   mail:
     from: ${MAIL_FROM}
   frontend-url: ${FRONTEND_URL}
+  rate-limit:
+    ip-source: ${RATE_LIMIT_IP_SOURCE:direct}

@@ -1,9 +1,13 @@
-
 package com.memoriumm.config;
+
+import com.memoriumm.security.ClientIpResolver;
+import com.memoriumm.security.RateLimitFilter;
+import com.memoriumm.services.RateLimitService;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -11,6 +15,7 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -28,8 +33,15 @@ public class SecurityConfig {
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http)
-            throws Exception {
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            RateLimitService rateLimitService,
+            @Value("${app.rate-limit.ip-source:direct}")
+            String ipSource
+    ) throws Exception {
+
+        ClientIpResolver clientIpResolver =
+                new ClientIpResolver(ipSource);
 
         return http
                 .cors(Customizer.withDefaults())
@@ -54,6 +66,13 @@ public class SecurityConfig {
                 .oauth2ResourceServer(oauth2 ->
                         oauth2.jwt(Customizer.withDefaults())
                 )
+                .addFilterAfter(
+                        new RateLimitFilter(
+                                rateLimitService,
+                                clientIpResolver
+                        ),
+                        BearerTokenAuthenticationFilter.class
+                )
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .build();
@@ -62,7 +81,8 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource(
             @Value("${CORS_ALLOWED_ORIGINS:http://localhost:5173}")
-            String allowedOrigins) {
+            String allowedOrigins
+    ) {
 
         CorsConfiguration config = new CorsConfiguration();
 
@@ -73,11 +93,22 @@ public class SecurityConfig {
         );
 
         config.setAllowedMethods(
-                List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+                List.of(
+                        "GET",
+                        "POST",
+                        "PUT",
+                        "PATCH",
+                        "DELETE",
+                        "OPTIONS"
+                )
         );
 
         config.setAllowedHeaders(
                 List.of("Authorization", "Content-Type")
+        );
+
+        config.setExposedHeaders(
+                List.of(HttpHeaders.RETRY_AFTER)
         );
 
         UrlBasedCorsConfigurationSource source =

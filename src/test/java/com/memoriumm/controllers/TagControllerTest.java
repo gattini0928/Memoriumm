@@ -35,13 +35,15 @@ import org.springframework.data.domain.Pageable;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import com.memoriumm.config.RateLimitTestConfig;
+import org.springframework.context.annotation.Import;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
 @WebMvcTest(TagController.class)
-@Import({SecurityConfig.class, GlobalExceptionHandler.class})
+@Import({SecurityConfig.class, GlobalExceptionHandler.class, RateLimitTestConfig.class})
 class TagControllerTest {
 
     @Autowired

@@ -45,12 +45,14 @@ import com.memoriumm.exception.FollowRequestNotFoundException;
 import org.springframework.security.access.AccessDeniedException;
 
 import java.util.List;
+import com.memoriumm.config.RateLimitTestConfig;
+import org.springframework.context.annotation.Import;
 
 @WebMvcTest(
         value = UserController.class,
         properties = "spring.data.web.pageable.serialization-mode=via-dto"
 )
-@Import({SecurityConfig.class, GlobalExceptionHandler.class})
+@Import({SecurityConfig.class, GlobalExceptionHandler.class, RateLimitTestConfig.class})
 class UserControllerTest {
 
     @Autowired

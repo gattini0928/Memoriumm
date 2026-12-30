@@ -25,7 +25,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.springframework.web.multipart.MultipartFile;
-
+import com.memoriumm.config.RateLimitTestConfig;
+import org.springframework.context.annotation.Import;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
@@ -40,7 +41,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
         value = MemoryController.class,
         properties = "spring.data.web.pageable.serialization-mode=via-dto"
 )
-@Import({SecurityConfig.class, GlobalExceptionHandler.class})
+@Import({SecurityConfig.class, GlobalExceptionHandler.class, RateLimitTestConfig.class})
 class MemoryControllerTest {
 
     @Autowired
