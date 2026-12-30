@@ -107,15 +107,16 @@ class MemoryRepositoryTest {
         entityManager.clear();
     }
 
-    private List<Memory> findForYou(UUID viewerID) {
+    private List<UUID> findForYou(UUID viewerID) {
         flushAndClear();
 
-        return repository.findForYouMemories(
+        return repository.findForYouRanking(
                 viewerID,
                 PrivacyTypes.PUBLIC,
                 PrivacyTypes.PUBLIC,
+                1, 3, 2, 5,
                 PageRequest.of(0, 10)
-        ).getContent();
+        );
     }
 
     private List<Memory> findFollowing(UUID viewerID) {
@@ -448,7 +449,6 @@ class MemoryRepositoryTest {
         );
 
         assertThat(findForYou(viewer.getUuid()))
-                .extracting(Memory::getUuid)
                 .containsExactly(memory.getUuid());
     }
 
@@ -491,7 +491,6 @@ class MemoryRepositoryTest {
         );
 
         assertThat(findForYou(viewer.getUuid()))
-                .extracting(Memory::getUuid)
                 .containsExactly(memory.getUuid());
     }
 
@@ -520,7 +519,6 @@ class MemoryRepositoryTest {
         );
 
         assertThat(findForYou(viewer.getUuid()))
-                .extracting(Memory::getUuid)
                 .containsExactly(memory.getUuid());
     }
 
@@ -534,7 +532,6 @@ class MemoryRepositoryTest {
         );
 
         assertThat(findForYou(viewer.getUuid()))
-                .extracting(Memory::getUuid)
                 .containsExactly(memory.getUuid());
     }
 
@@ -565,7 +562,6 @@ class MemoryRepositoryTest {
         );
 
         assertThat(findForYou(viewer.getUuid()))
-                .extracting(Memory::getUuid)
                 .containsExactly(memory.getUuid());
     }
 
@@ -616,7 +612,6 @@ class MemoryRepositoryTest {
         );
 
         assertThat(findForYou(viewer.getUuid()))
-                .extracting(Memory::getUuid)
                 .containsExactlyInAnyOrder(
                         publicMemory.getUuid(),
                         followedMemory.getUuid(),
@@ -649,7 +644,6 @@ class MemoryRepositoryTest {
         );
 
         assertThat(findForYou(viewer.getUuid()))
-                .extracting(Memory::getUuid)
                 .containsExactlyInAnyOrder(
                         pinned.getUuid(),
                         unpinned.getUuid()
@@ -1039,36 +1033,30 @@ class MemoryRepositoryTest {
 
         flushAndClear();
 
-        assertPage(
-                repository.findForYouMemories(
-                        viewer.getUuid(), PrivacyTypes.PUBLIC, PrivacyTypes.PUBLIC,
-                        PageRequest.of(0, 4)
-                ),
-                0, 4, 9,
+        assertThat(repository.findForYouRanking(
+                viewer.getUuid(), PrivacyTypes.PUBLIC, PrivacyTypes.PUBLIC,
+                1, 3, 2, 5, PageRequest.of(0, 4)
+        )).containsExactly(
                 combined.getUuid(),
                 hypeAndComment.getUuid(),
                 followedMemory.getUuid(),
                 hyped.getUuid()
         );
 
-        assertPage(
-                repository.findForYouMemories(
-                        viewer.getUuid(), PrivacyTypes.PUBLIC, PrivacyTypes.PUBLIC,
-                        PageRequest.of(1, 4)
-                ),
-                1, 4, 9,
+        assertThat(repository.findForYouRanking(
+                viewer.getUuid(), PrivacyTypes.PUBLIC, PrivacyTypes.PUBLIC,
+                1, 3, 2, 5, PageRequest.of(1, 4)
+        )).containsExactly(
                 threeLikes.getUuid(),
                 commented.getUuid(),
                 twoLikes.getUuid(),
                 liked.getUuid()
         );
 
-        assertPage(
-                repository.findForYouMemories(
-                        viewer.getUuid(), PrivacyTypes.PUBLIC, PrivacyTypes.PUBLIC,
-                        PageRequest.of(2, 4)
-                ),
-                2, 4, 9,
+        assertThat(repository.findForYouRanking(
+                viewer.getUuid(), PrivacyTypes.PUBLIC, PrivacyTypes.PUBLIC,
+                1, 3, 2, 5, PageRequest.of(2, 4)
+        )).containsExactly(
                 unengaged.getUuid()
         );
     }
@@ -1099,12 +1087,22 @@ class MemoryRepositoryTest {
 
         flushAndClear();
 
-        assertThreeMemoriesAcrossPages(
-                pageable -> repository.findForYouMemories(
-                        viewer.getUuid(), PrivacyTypes.PUBLIC, PrivacyTypes.PUBLIC, pageable
-                ),
-                newest, firstTie, secondTie
-        );
+        List<UUID> ties = List.of(firstTie.getUuid(), secondTie.getUuid()).stream()
+                .sorted(Comparator.comparing(UUID::toString).reversed())
+                .toList();
+
+        assertThat(repository.findForYouRanking(
+                viewer.getUuid(), PrivacyTypes.PUBLIC, PrivacyTypes.PUBLIC,
+                1, 3, 2, 5, PageRequest.of(0, 2)
+        )).containsExactly(newest.getUuid(), ties.getFirst());
+        assertThat(repository.findForYouRanking(
+                viewer.getUuid(), PrivacyTypes.PUBLIC, PrivacyTypes.PUBLIC,
+                1, 3, 2, 5, PageRequest.of(1, 2)
+        )).containsExactly(ties.getLast());
+        assertThat(repository.findForYouRanking(
+                viewer.getUuid(), PrivacyTypes.PUBLIC, PrivacyTypes.PUBLIC,
+                1, 3, 2, 5, PageRequest.of(2, 2)
+        )).isEmpty();
     }
 
     @Test
@@ -1384,5 +1382,63 @@ class MemoryRepositoryTest {
                 ),
                 0, 10, 0
         );
+    }
+
+    @Test
+    void shouldRevalidateRankedMemoriesAfterPrivacyChanges() {
+        User viewer = createUser(PrivacyTypes.PUBLIC);
+        User author = createUser(PrivacyTypes.PUBLIC);
+        User other = createUser(PrivacyTypes.PUBLIC);
+        LocalDateTime now = LocalDateTime.now();
+        Memory hidden = createMemory(author, "Hidden", PrivacyTypes.PUBLIC, false, now);
+        Memory visible = createMemory(other, "Visible", PrivacyTypes.PUBLIC, false, now);
+        List<UUID> ranking = findForYou(viewer.getUuid());
+        assertThat(ranking).containsExactlyInAnyOrder(hidden.getUuid(), visible.getUuid());
+
+        User managedAuthor = userRepository.findById(author.getUuid()).orElseThrow();
+        managedAuthor.setPrivacy(PrivacyTypes.PRIVATE);
+        userRepository.saveAndFlush(managedAuthor);
+        flushAndClear();
+
+        assertThat(repository.findVisibleRankedMemories(
+                ranking, viewer.getUuid(), PrivacyTypes.PUBLIC, PrivacyTypes.PUBLIC
+        )).extracting(Memory::getUuid).containsExactly(visible.getUuid());
+    }
+
+    @Test
+    void shouldExcludePrivateAndMissingRankedMemories() {
+        User viewer = createUser(PrivacyTypes.PUBLIC);
+        User author = createUser(PrivacyTypes.PUBLIC);
+        LocalDateTime now = LocalDateTime.now();
+        Memory visible = createMemory(author, "Visible", PrivacyTypes.PUBLIC, false, now);
+        Memory hidden = createMemory(author, "Hidden", PrivacyTypes.PUBLIC, false, now);
+        List<UUID> ranking = findForYou(viewer.getUuid());
+        assertThat(ranking).containsExactlyInAnyOrder(visible.getUuid(), hidden.getUuid());
+        Memory managed = repository.findById(hidden.getUuid()).orElseThrow();
+        managed.setVisibility(PrivacyTypes.PRIVATE);
+        repository.saveAndFlush(managed);
+        flushAndClear();
+
+        assertThat(repository.findVisibleRankedMemories(
+                List.of(visible.getUuid(), hidden.getUuid(), UUID.randomUUID()),
+                viewer.getUuid(), PrivacyTypes.PUBLIC, PrivacyTypes.PUBLIC
+        )).extracting(Memory::getUuid).containsExactly(visible.getUuid());
+    }
+
+    @Test
+    void shouldApplyCustomRankingWeights() {
+        User viewer = createUser(PrivacyTypes.PUBLIC);
+        User author = createUser(PrivacyTypes.PUBLIC);
+        LocalDateTime now = LocalDateTime.now();
+        Memory liked = createMemory(author, "Liked", PrivacyTypes.PUBLIC, false, now.minusDays(1));
+        Memory hyped = createMemory(author, "Hyped", PrivacyTypes.PUBLIC, false, now);
+        liked.getLikes().add(viewer);
+        hyped.getAutumnHypes().add(viewer);
+        flushAndClear();
+
+        assertThat(repository.findForYouRanking(
+                viewer.getUuid(), PrivacyTypes.PUBLIC, PrivacyTypes.PUBLIC,
+                10, 1, 0, 0, PageRequest.of(0, 10)
+        )).containsExactly(liked.getUuid(), hyped.getUuid());
     }
 }

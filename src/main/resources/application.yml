@@ -64,3 +64,11 @@ app:
   frontend-url: ${FRONTEND_URL}
   rate-limit:
     ip-source: ${RATE_LIMIT_IP_SOURCE:direct}
+  feed-ranking:
+    ttl: ${FEED_RANKING_TTL:15m}
+    max-entries: ${FEED_RANKING_MAX_ENTRIES:500}
+    weights:
+      like: ${FEED_RANKING_LIKE_WEIGHT:1}
+      autumn-hype: ${FEED_RANKING_HYPE_WEIGHT:3}
+      comment: ${FEED_RANKING_COMMENT_WEIGHT:2}
+      following: ${FEED_RANKING_FOLLOWING_WEIGHT:5}

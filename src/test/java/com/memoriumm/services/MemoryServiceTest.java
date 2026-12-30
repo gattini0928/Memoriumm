@@ -69,6 +69,9 @@ class MemoryServiceTest {
     @InjectMocks
     private MemoryService service;
 
+    @Mock
+    private FeedRankingService feedRankingService;
+
     private UUID userID;
     private UUID memoryID;
     private User user;
@@ -1377,15 +1380,23 @@ class MemoryServiceTest {
         Memory secondMemory = new Memory();
         secondMemory.setUuid(UUID.randomUUID());
 
+        List<UUID> ranking = List.of(
+                firstMemory.getUuid(),
+                secondMemory.getUuid()
+        );
+
         MemoryResponseDTO firstResponse = mock(MemoryResponseDTO.class);
         MemoryResponseDTO secondResponse = mock(MemoryResponseDTO.class);
 
-        when(repository.findForYouMemories(
+        when(feedRankingService.getRanking(userID))
+                .thenReturn(ranking);
+
+        when(repository.findVisibleRankedMemories(
+                ranking,
                 userID,
                 PrivacyTypes.PUBLIC,
-                PrivacyTypes.PUBLIC,
-                FIRST_PAGE
-        )).thenReturn(new PageImpl<>(List.of(firstMemory, secondMemory), FIRST_PAGE, 2));
+                PrivacyTypes.PUBLIC
+        )).thenReturn(List.of(firstMemory, secondMemory));
 
         when(userRepository.findFavoriteIds(userID))
                 .thenReturn(Set.of(memoryID));
@@ -1401,13 +1412,16 @@ class MemoryServiceTest {
 
         assertThat(result.getContent())
                 .containsExactly(firstResponse, secondResponse);
+
         assertPageMetadata(result, FIRST_PAGE, 2, 2);
 
-        verify(repository).findForYouMemories(
+        verify(feedRankingService).getRanking(userID);
+
+        verify(repository).findVisibleRankedMemories(
+                ranking,
                 userID,
                 PrivacyTypes.PUBLIC,
-                PrivacyTypes.PUBLIC,
-                FIRST_PAGE
+                PrivacyTypes.PUBLIC
         );
 
         verify(userRepository).findFavoriteIds(userID);
@@ -1419,15 +1433,8 @@ class MemoryServiceTest {
     void shouldReturnEmptyPageWhenForYouFeedHasNoMemories() {
         authenticateUser(userID);
 
-        when(repository.findForYouMemories(
-                userID,
-                PrivacyTypes.PUBLIC,
-                PrivacyTypes.PUBLIC,
-                FIRST_PAGE
-        )).thenReturn(Page.empty(FIRST_PAGE));
-
-        when(userRepository.findFavoriteIds(userID))
-                .thenReturn(Set.of());
+        when(feedRankingService.getRanking(userID))
+                .thenReturn(List.of());
 
         Page<MemoryResponseDTO> result =
                 service.getAllMemories(userID, FIRST_PAGE);
@@ -1435,9 +1442,9 @@ class MemoryServiceTest {
         assertThat(result.getContent()).isEmpty();
         assertPageMetadata(result, FIRST_PAGE, 0, 0);
 
-        verify(repository).findForYouMemories(userID, PrivacyTypes.PUBLIC, PrivacyTypes.PUBLIC, FIRST_PAGE);
+        verify(feedRankingService).getRanking(userID);
 
-        verifyNoInteractions(mapper);
+        verifyNoInteractions(repository, userRepository, mapper);
     }
 
     @Test
@@ -1446,13 +1453,28 @@ class MemoryServiceTest {
 
         Memory memory = createExistingMemory();
 
+        List<UUID> ranking = new java.util.ArrayList<>();
+
+        for (int i = 0; i < 10; i++) {
+            ranking.add(UUID.randomUUID());
+        }
+
+        ranking.add(memoryID);
+
         MemoryResponseDTO expected = mock(MemoryResponseDTO.class);
+
+        when(feedRankingService.getRanking(userID))
+                .thenReturn(ranking);
 
         when(userRepository.findFavoriteIds(userID))
                 .thenReturn(Set.of(memoryID));
 
-        when(repository.findForYouMemories(userID, PrivacyTypes.PUBLIC, PrivacyTypes.PUBLIC, SECOND_PAGE))
-                .thenReturn(new PageImpl<>(List.of(memory), SECOND_PAGE, 11));
+        when(repository.findVisibleRankedMemories(
+                List.of(memoryID),
+                userID,
+                PrivacyTypes.PUBLIC,
+                PrivacyTypes.PUBLIC
+        )).thenReturn(List.of(memory));
 
         when(mapper.toDTO(memory, userID, true))
                 .thenReturn(expected);
@@ -1461,11 +1483,128 @@ class MemoryServiceTest {
                 service.getAllMemories(userID, SECOND_PAGE);
 
         assertThat(result.getContent()).containsExactly(expected);
+
         assertPageMetadata(result, SECOND_PAGE, 11, 1);
 
-        verify(repository).findForYouMemories(userID, PrivacyTypes.PUBLIC, PrivacyTypes.PUBLIC, SECOND_PAGE);
+        verify(feedRankingService).getRanking(userID);
+
+        verify(repository).findVisibleRankedMemories(
+                List.of(memoryID),
+                userID,
+                PrivacyTypes.PUBLIC,
+                PrivacyTypes.PUBLIC
+        );
+
         verify(mapper).toDTO(memory, userID, true);
         verify(userRepository).findFavoriteIds(userID);
+    }
+
+    @Test
+    void shouldRestoreOriginalForYouRankingOrder() {
+        authenticateUser(userID);
+
+        Memory firstMemory = new Memory();
+        firstMemory.setUuid(memoryID);
+
+        Memory secondMemory = new Memory();
+        secondMemory.setUuid(UUID.randomUUID());
+
+        List<UUID> ranking = List.of(
+                firstMemory.getUuid(),
+                secondMemory.getUuid()
+        );
+
+        MemoryResponseDTO firstResponse = mock(MemoryResponseDTO.class);
+        MemoryResponseDTO secondResponse = mock(MemoryResponseDTO.class);
+
+        when(feedRankingService.getRanking(userID))
+                .thenReturn(ranking);
+
+        when(repository.findVisibleRankedMemories(
+                ranking,
+                userID,
+                PrivacyTypes.PUBLIC,
+                PrivacyTypes.PUBLIC
+        )).thenReturn(List.of(secondMemory, firstMemory));
+
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of());
+
+        when(mapper.toDTO(firstMemory, userID, false))
+                .thenReturn(firstResponse);
+
+        when(mapper.toDTO(secondMemory, userID, false))
+                .thenReturn(secondResponse);
+
+        Page<MemoryResponseDTO> result =
+                service.getAllMemories(userID, FIRST_PAGE);
+
+        assertThat(result.getContent())
+                .containsExactly(firstResponse, secondResponse);
+
+        assertPageMetadata(result, FIRST_PAGE, 2, 2);
+    }
+
+    @Test
+    void shouldExcludeMemoriesNoLongerVisibleInForYouRanking() {
+        authenticateUser(userID);
+
+        Memory visibleMemory = new Memory();
+        visibleMemory.setUuid(memoryID);
+
+        UUID inaccessibleMemoryID = UUID.randomUUID();
+
+        List<UUID> ranking = List.of(
+                inaccessibleMemoryID,
+                memoryID
+        );
+
+        MemoryResponseDTO expected = mock(MemoryResponseDTO.class);
+
+        when(feedRankingService.getRanking(userID))
+                .thenReturn(ranking);
+
+        when(repository.findVisibleRankedMemories(
+                ranking,
+                userID,
+                PrivacyTypes.PUBLIC,
+                PrivacyTypes.PUBLIC
+        )).thenReturn(List.of(visibleMemory));
+
+        when(userRepository.findFavoriteIds(userID))
+                .thenReturn(Set.of());
+
+        when(mapper.toDTO(visibleMemory, userID, false))
+                .thenReturn(expected);
+
+        Page<MemoryResponseDTO> result =
+                service.getAllMemories(userID, FIRST_PAGE);
+
+        assertThat(result.getContent()).containsExactly(expected);
+
+        assertThat(result.getNumberOfElements()).isEqualTo(1);
+
+        verify(mapper).toDTO(visibleMemory, userID, false);
+        verifyNoMoreInteractions(mapper);
+    }
+
+    @Test
+    void shouldReturnEmptyPageWhenOffsetExceedsForYouRanking() {
+        authenticateUser(userID);
+
+        when(feedRankingService.getRanking(userID))
+                .thenReturn(List.of(memoryID));
+
+        Page<MemoryResponseDTO> result =
+                service.getAllMemories(userID, SECOND_PAGE);
+
+        assertThat(result.getContent()).isEmpty();
+
+        assertPageMetadata(result, SECOND_PAGE, 1, 0);
+
+        verify(feedRankingService).getRanking(userID);
+
+        verifyNoInteractions(repository, userRepository, mapper);
     }
 
     @Test

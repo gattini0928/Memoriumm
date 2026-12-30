@@ -22,32 +22,36 @@ public interface MemoryRepository extends JpaRepository<Memory, UUID> {
             Pageable pageable
     );
     @Query("""
-            SELECT m FROM Memory m
-            WHERE m.visibility = :visibility
-            AND (
-                m.user.privacy = :publicPrivacy
-                OR m.user.uuid = :viewerID
-                OR EXISTS (
-                    SELECT f FROM m.user.followers f
-                    WHERE f.uuid = :viewerID
-                )
+        SELECT m.uuid FROM Memory m
+        WHERE m.visibility = :visibility
+        AND (
+            m.user.privacy = :publicPrivacy
+            OR m.user.uuid = :viewerID
+            OR EXISTS (
+                SELECT f FROM m.user.followers f
+                WHERE f.uuid = :viewerID
             )
-            ORDER BY (
-                SIZE(m.likes)
-                + SIZE(m.autumnHypes) * 3
-                + SIZE(m.comments) * 2
-                + CASE WHEN EXISTS (
-                    SELECT f FROM m.user.followers f
-                    WHERE f.uuid = :viewerID
-                ) THEN 5 ELSE 0 END
-            ) DESC,
-            m.createdAt DESC,
-            m.uuid DESC
-            """)
-    Page<Memory> findForYouMemories(
+        )
+        ORDER BY (
+            SIZE(m.likes) * :likeWeight
+            + SIZE(m.autumnHypes) * :hypeWeight
+            + SIZE(m.comments) * :commentWeight
+            + CASE WHEN EXISTS (
+                SELECT f FROM m.user.followers f
+                WHERE f.uuid = :viewerID
+            ) THEN :followingWeight ELSE 0 END
+        ) DESC,
+        m.createdAt DESC,
+        m.uuid DESC
+        """)
+    List<UUID> findForYouRanking(
             @Param("viewerID") UUID viewerID,
             @Param("visibility") PrivacyTypes visibility,
             @Param("publicPrivacy") PrivacyTypes publicPrivacy,
+            @Param("likeWeight") long likeWeight,
+            @Param("hypeWeight") long hypeWeight,
+            @Param("commentWeight") long commentWeight,
+            @Param("followingWeight") long followingWeight,
             Pageable pageable
     );
     Page<Memory> findAllByVisibilityAndUser_Followers_UuidOrderByCreatedAtDescUuidDesc(
@@ -102,5 +106,24 @@ public interface MemoryRepository extends JpaRepository<Memory, UUID> {
             @Param("userID") UUID userID,
             @Param("publicPrivacy") PrivacyTypes publicPrivacy,
             Pageable pageable
+    );
+    @Query("""
+        SELECT m FROM Memory m
+        WHERE m.uuid IN :memoryIDs
+        AND m.visibility = :visibility
+        AND (
+            m.user.privacy = :publicPrivacy
+            OR m.user.uuid = :viewerID
+            OR EXISTS (
+                SELECT f FROM m.user.followers f
+                WHERE f.uuid = :viewerID
+            )
+        )
+        """)
+    List<Memory> findVisibleRankedMemories(
+            @Param("memoryIDs") List<UUID> memoryIDs,
+            @Param("viewerID") UUID viewerID,
+            @Param("visibility") PrivacyTypes visibility,
+            @Param("publicPrivacy") PrivacyTypes publicPrivacy
     );
 }
